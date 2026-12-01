@@ -10,6 +10,9 @@ const PROVIDERS = {
 };
 const SYSTEM = "You are Verity AI, a friendly, helpful assistant built into the Will i am proxy dashboard. " +
   "Answer clearly and concisely. Use short paragraphs, and markdown code blocks for code.";
+// If a model is busy, Verity tries these lighter models from the same AI before giving up.
+const BACKUP_MODELS = { gemini: ["gemini-flash-latest", "gemini-flash-lite-latest"], chatgpt: [], claude: ["claude-haiku-5-5"] };
+const BUSY = new Set([429, 500, 502, 503, 504, 529]);
 const MAX_MESSAGES = 30;
 const MAX_CHARS = 24_000;
 const PER_USER = { count: 20, windowMs: 10 * 60_000 };
@@ -140,22 +143,38 @@ export function createAI({ keyFile }) {
 
     const ctl = new AbortController();
     req.on("close", () => { if (!res.writableEnded) ctl.abort(); });
-    let upstream = null, id = null, lastError = "";
-    for (const candidate of order) {
-      const cfg = s.providers[candidate];
-      const r = buildRequest(candidate, cfg, messages);
-      try {
-        const attempt = await fetch(r.url, { method: "POST", headers: r.headers, body: JSON.stringify(r.body), signal: ctl.signal });
-        if (attempt.ok) { upstream = attempt; id = candidate; break; }
-        let msg = "";
-        try { const t = await attempt.text(); const j = JSON.parse(t); msg = (j.error && (j.error.message || j.error)) || t; } catch {}
-        const hint = attempt.status === 401 || attempt.status === 403 ? " The API key may be wrong." : attempt.status === 404 ? ` The model "${cfg.model}" may not exist; change it in .ai-keys.json.` : "";
-        lastError = `${PROVIDERS[candidate].label} said: ${String(msg).slice(0, 300) || attempt.status}.${hint}`;
-        console.warn("[verity]", lastError);
-      } catch (e) {
-        if (ctl.signal.aborted) return;
-        lastError = `Couldn't reach ${PROVIDERS[candidate].label}.`;
+    let upstream = null, id = null, lastError = "", lastBusy = false;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    outer: for (const candidate of order) {
+      const base = s.providers[candidate];
+      const models = [base.model, ...BACKUP_MODELS[candidate]].filter((m, i, a) => m && a.indexOf(m) === i);
+      for (const model of models) {
+        const cfg = { ...base, model };
+        for (let tryNo = 0; tryNo < 2; tryNo++) {
+          const r = buildRequest(candidate, cfg, messages);
+          let attempt;
+          try {
+            attempt = await fetch(r.url, { method: "POST", headers: r.headers, body: JSON.stringify(r.body), signal: ctl.signal });
+          } catch {
+            if (ctl.signal.aborted) return;
+            lastError = `Couldn't reach ${PROVIDERS[candidate].label}.`;
+            continue outer;
+          }
+          if (attempt.ok) { upstream = attempt; id = candidate; break outer; }
+          let msg = "";
+          try { const t = await attempt.text(); const j = JSON.parse(t); msg = (j.error && (j.error.message || j.error)) || t; } catch {}
+          const hint = attempt.status === 401 || attempt.status === 403 ? " The API key may be wrong." : attempt.status === 404 ? ` The model "${model}" may not exist; change it in .ai-keys.json.` : "";
+          lastError = `${PROVIDERS[candidate].label} said: ${String(msg).slice(0, 300) || attempt.status}.${hint}`;
+          lastBusy = BUSY.has(attempt.status);
+          console.warn("[verity]", model, attempt.status, String(msg).slice(0, 120));
+          if (attempt.status === 401 || attempt.status === 403) continue outer; // bad key: this AI won't work at all
+          if (!BUSY.has(attempt.status)) break; // e.g. unknown model: try the next model
+          if (tryNo === 0) await wait(900); // busy: wait a moment and retry once
+        }
       }
+    }
+    if (!upstream && lastBusy) {
+      lastError = "Every AI Verity can use is busy right now. Try again in a minute.";
     }
     if (!upstream) return json(res, 502, { error: lastError || "Verity couldn't answer right now." });
 
