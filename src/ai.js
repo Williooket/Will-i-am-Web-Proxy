@@ -107,11 +107,11 @@ export function createAI({ keyFile }) {
   async function chatRoute(req, res) {
     let body;
     try { body = await readJson(req); } catch { return json(res, 400, { error: "That message is too long." }); }
-    const id = String(body.provider || "");
+    const wanted = String(body.provider || "auto");
     const s = settings();
-    const cfg = s.providers[id];
-    if (!cfg) return json(res, 400, { error: "Pick Claude, ChatGPT or Gemini." });
-    if (!cfg.key) return json(res, 503, { error: `${PROVIDERS[id].label} isn't set up on this server yet. The owner needs to add an API key.` });
+    // Try the chosen AI first, then any other AI that has a key, so Verity keeps working.
+    const order = [wanted, "gemini", "chatgpt", "claude"].filter((p, i, a) => PROVIDERS[p] && a.indexOf(p) === i && s.providers[p].key);
+    if (!order.length) return json(res, 503, { error: "Verity isn't set up on this server yet. The owner needs to add an API key." });
     const uid = String(body.uid || "");
     if (!UID_RE.test(uid)) return json(res, 400, { error: "Reload the page and try again." });
 
@@ -138,23 +138,28 @@ export function createAI({ keyFile }) {
     }
     dayCount++;
 
-    const r = buildRequest(id, cfg, messages);
     const ctl = new AbortController();
     req.on("close", () => { if (!res.writableEnded) ctl.abort(); });
-    let upstream;
-    try {
-      upstream = await fetch(r.url, { method: "POST", headers: r.headers, body: JSON.stringify(r.body), signal: ctl.signal });
-    } catch {
-      return json(res, 502, { error: `Couldn't reach ${PROVIDERS[id].label}. Check the server's internet connection.` });
+    let upstream = null, id = null, lastError = "";
+    for (const candidate of order) {
+      const cfg = s.providers[candidate];
+      const r = buildRequest(candidate, cfg, messages);
+      try {
+        const attempt = await fetch(r.url, { method: "POST", headers: r.headers, body: JSON.stringify(r.body), signal: ctl.signal });
+        if (attempt.ok) { upstream = attempt; id = candidate; break; }
+        let msg = "";
+        try { const t = await attempt.text(); const j = JSON.parse(t); msg = (j.error && (j.error.message || j.error)) || t; } catch {}
+        const hint = attempt.status === 401 || attempt.status === 403 ? " The API key may be wrong." : attempt.status === 404 ? ` The model "${cfg.model}" may not exist; change it in .ai-keys.json.` : "";
+        lastError = `${PROVIDERS[candidate].label} said: ${String(msg).slice(0, 300) || attempt.status}.${hint}`;
+        console.warn("[verity]", lastError);
+      } catch (e) {
+        if (ctl.signal.aborted) return;
+        lastError = `Couldn't reach ${PROVIDERS[candidate].label}.`;
+      }
     }
-    if (!upstream.ok) {
-      let msg = "";
-      try { const t = await upstream.text(); const j = JSON.parse(t); msg = (j.error && (j.error.message || j.error)) || t; } catch {}
-      const hint = upstream.status === 401 || upstream.status === 403 ? " The API key may be wrong." : upstream.status === 404 ? ` The model "${cfg.model}" may not exist; change it in .ai-keys.json.` : "";
-      return json(res, 502, { error: `${PROVIDERS[id].label} said: ${String(msg).slice(0, 300) || upstream.status}.${hint}` });
-    }
+    if (!upstream) return json(res, 502, { error: lastError || "Verity couldn't answer right now." });
 
-    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no", "X-Verity-Provider": id });
     const reader = upstream.body.getReader();
     const dec = new TextDecoder();
     let buf = "";

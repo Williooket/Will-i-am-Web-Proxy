@@ -3,11 +3,11 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const { toast, store, uid } = window.WIAP;
-  const LABELS = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
+  const LABELS = { auto: "Auto", claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
   const logEl = $("aiLog"), input = $("aiInput"), sendBtn = $("aiSend");
 
-  let provider = store.get("aiProvider", "claude");
-  if (!LABELS[provider]) provider = "claude";
+  let provider = store.get("aiProvider2", "auto");
+  if (!LABELS[provider]) provider = "auto";
   let convo = store.get("aiChat", []);
   if (!Array.isArray(convo)) convo = [];
   convo = convo.filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string").slice(-40);
@@ -137,12 +137,17 @@
 
   function setProvider(v) {
     provider = v;
-    store.set("aiProvider", v);
+    store.set("aiProvider2", v);
     $("aiModels").querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.v === v)));
     $("aiWidgetModel").textContent = LABELS[v];
     paintHint();
   }
   function paintHint() {
+    const any = Object.values(status).some((x) => x && x.ready);
+    if (provider === "auto") {
+      $("aiEmptyHint").textContent = !Object.keys(status).length ? "Ask anything." : any ? "Auto picks whichever AI is working. Ask anything." : "Verity isn't set up on this server yet. The owner adds an API key in the .ai-keys.json file.";
+      return;
+    }
     const s = status[provider];
     $("aiEmptyHint").textContent = !s ? "Pick a model above, then ask anything."
       : s.ready ? `You're talking to ${LABELS[provider]}. Ask anything.`
@@ -153,7 +158,9 @@
     try {
       const j = await (await fetch("/ai/status", { cache: "no-store" })).json();
       status = j.providers || {};
+      const anyReady = Object.values(status).some((x) => x && x.ready);
       $("aiModels").querySelectorAll("button").forEach((b) => {
+        if (b.dataset.v === "auto") { b.querySelector("i").className = anyReady ? "ready" : ""; b.title = "Uses whichever AI is working"; return; }
         const s = status[b.dataset.v];
         b.querySelector("i").className = s && s.ready ? "ready" : "";
         b.title = s ? (s.ready ? `${LABELS[b.dataset.v]} (${s.model})` : `${LABELS[b.dataset.v]} isn't set up yet`) : "";
@@ -198,6 +205,8 @@
         const j = await r.json().catch(() => ({}));
         throw new Error(j.error || "Verity couldn't answer right now.");
       }
+      const used = r.headers.get("X-Verity-Provider");
+      if (used && LABELS[used]) { botMsg.provider = used; view.wrap.querySelector(".who").textContent = "Verity · " + LABELS[used]; }
       const reader = r.body.getReader();
       const dec = new TextDecoder();
       let pendingPaint = false;
