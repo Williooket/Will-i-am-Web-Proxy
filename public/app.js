@@ -1,0 +1,830 @@
+"use strict";
+// Will i am proxy: dashboard, tabs and proxy engines (Scramjet 2 with Ultraviolet as backup).
+
+const $ = (id) => document.getElementById(id);
+const DEFAULT_NAME = "Will i am proxy";
+const ORIGIN = location.origin;
+const wispUrl = (location.protocol === "https:" ? "wss" : "ws") + "://" + location.host + "/wisp/";
+const SEARCH = {
+  google: { name: "Google", url: "https://www.google.com/search?q=%s" },
+  bing: { name: "Bing", url: "https://www.bing.com/search?q=%s" },
+  duckduckgo: { name: "DuckDuckGo", url: "https://duckduckgo.com/?q=%s" },
+  brave: { name: "Brave", url: "https://search.brave.com/search?q=%s" },
+};
+const ENGINE_NAMES = { scramjet: "Scramjet", uv: "Ultraviolet" };
+const TRANSPORT_NAMES = { libcurl: "libcurl", epoxy: "Epoxy" };
+const SWATCHES = ["#ff8a1f", "#3b82ff", "#22c55e", "#ec4899", "#8b5cf6", "#0ea5e9", "#facc15"];
+const DEFAULT_SHORTCUTS = [
+  { name: "YouTube", url: "https://www.youtube.com/" },
+  { name: "TikTok", url: "https://www.tiktok.com/" },
+  { name: "Discord", url: "https://discord.com/app" },
+  { name: "Reddit", url: "https://www.reddit.com/" },
+  { name: "Wikipedia", url: "https://www.wikipedia.org/" },
+  { name: "GitHub", url: "https://github.com/" },
+];
+
+/* ================= storage ================= */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("wiap:" + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("wiap:" + k, JSON.stringify(v)); } catch {} },
+  keys() { try { return Object.keys(localStorage).filter((k) => k.startsWith("wiap:")); } catch { return []; } },
+  clear() { this.keys().forEach((k) => { try { localStorage.removeItem(k); } catch {} }); },
+};
+if (store.get("design", 0) < 3) {
+  try { ["accent", "mode", "collapsed"].forEach((k) => localStorage.removeItem("wiap:" + k)); } catch {}
+  delete document.documentElement.dataset.theme;
+  document.documentElement.style.removeProperty("--accent");
+  store.set("design", 3);
+}
+const isHex = (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+const isHttp = (v) => typeof v === "string" && /^https?:\/\//i.test(v);
+const pick = (v, ok, d) => (ok(v) ? v : d);
+
+const settings = {
+  engine: pick(store.get("engine", "scramjet"), (v) => !!ENGINE_NAMES[v], "scramjet"),
+  transport: pick(store.get("transport", "libcurl"), (v) => !!TRANSPORT_NAMES[v], "libcurl"),
+  search: pick(store.get("search", store.get("engineSearch", "duckduckgo")), (v) => !!SEARCH[v], "duckduckgo"),
+  accent: pick(store.get("accent", SWATCHES[0]), isHex, SWATCHES[0]),
+  mode: store.get("mode", "light") === "dark" ? "dark" : "light",
+};
+const clean = (list, ok) => (Array.isArray(list) ? list.filter(ok) : []);
+let shortcuts = clean(store.get("shortcuts2", DEFAULT_SHORTCUTS), (s) => s && typeof s.name === "string" && isHttp(s.url));
+let visits = clean(store.get("history", []), (h) => h && isHttp(h.url)).slice(0, 100);
+
+function randomId() {
+  const a = new Uint8Array(14);
+  crypto.getRandomValues(a);
+  return Array.from(a, (b) => (b % 36).toString(36)).join("");
+}
+let uid = store.get("uid", "");
+if (typeof uid !== "string" || !/^[a-z0-9]{8,40}$/.test(uid)) { uid = randomId(); store.set("uid", uid); }
+
+/* ================= helpers ================= */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } }
+function toUrl(input) {
+  const v = String(input || "").trim();
+  if (!v) return null;
+  try { const u = new URL(v); if (/^https?:$/.test(u.protocol)) return u.href; } catch {}
+  if (/^[^\s/]+\.[^\s/]{2,}(\/.*)?$/.test(v) || /^localhost(:\d+)?(\/.*)?$/.test(v)) { try { return new URL("https://" + v).href; } catch {} }
+  return SEARCH[settings.search].url.replace("%s", encodeURIComponent(v));
+}
+function hueOf(s) { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+function gradientFor(s) { const h = hueOf(s); return `hsl(${h} 62% 46%)`; }
+function toast(text) {
+  const t = $("toast");
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (t.hidden = true), 3400);
+}
+function isTyping(el) {
+  if (!el) return false;
+  const tag = (el.tagName || "").toLowerCase();
+  return tag === "input" || tag === "textarea" || tag === "select" || el.isContentEditable;
+}
+function loadScript(src) {
+  return new Promise((ok, fail) => {
+    if (document.querySelector(`script[data-src="${src}"]`)) return ok();
+    const s = document.createElement("script");
+    s.src = src;
+    s.dataset.src = src;
+    s.onload = ok;
+    s.onerror = () => fail(new Error("couldn't load " + src));
+    document.head.appendChild(s);
+  });
+}
+const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(msg)), ms))]);
+
+/* ================= look and disguise ================= */
+function inkFor(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.6 ? "#0b1226" : "#ffffff";
+}
+function applyTheme() {
+  const r = document.documentElement;
+  r.style.setProperty("--accent", settings.accent);
+  r.style.setProperty("--accent-ink", inkFor(settings.accent));
+  if (settings.mode === "dark") r.dataset.theme = "dark"; else delete r.dataset.theme;
+  $("accent").value = settings.accent;
+  document.querySelectorAll("#swatches button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.color === settings.accent)));
+}
+
+
+/* ================= views ================= */
+let view = "home";
+function setView(v) {
+  view = v;
+  document.body.dataset.view = v;
+  document.querySelectorAll(".nav-item[data-go]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.go === v)));
+  if (v === "browser") { if (active && !active.url) setTimeout(() => $("address").focus(), 0); syncChrome(); }
+  if (v === "home") setTimeout(() => $("homeAddress").focus(), 0);
+  window.dispatchEvent(new CustomEvent("wiap:view", { detail: v }));
+}
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-go]");
+  if (!el || e.target.closest("form, input")) return;
+  setView(el.dataset.go);
+});
+function toggleSidebar(force) {
+  const hide = typeof force === "boolean" ? force : !document.documentElement.classList.contains("side-hidden");
+  document.documentElement.classList.toggle("side-hidden", hide);
+  store.set("sideHidden", hide);
+  (hide ? $("sideShow") : $("sideToggle")).focus();
+}
+$("sideToggle").onclick = () => toggleSidebar(true);
+$("sideShow").onclick = () => toggleSidebar(false);
+
+/* ================= status ================= */
+function setStatus(state, text) {
+  $("pill").dataset.state = state;
+  $("pillText").textContent = text;
+  $("pill").title = text;
+  $("connText").textContent = text;
+  $("connDot").className = "dot" + (state === "ok" ? " ok" : state === "bad" ? " bad" : "");
+  $("engineName").textContent = ENGINE_NAMES[engine.current || settings.engine];
+  $("connName").textContent = TRANSPORT_NAMES[settings.transport] + (state === "ok" ? " · connected" : state === "bad" ? " · offline" : " · connecting");
+}
+
+/* ================= proxy engines ================= */
+const engine = { current: null, ready: null, available: null, sj: null, uvConn: null, keepalive: null };
+
+async function getAvailable() {
+  if (!engine.available) {
+    try { engine.available = await (await fetch("/engines.json", { cache: "no-store" })).json(); }
+    catch { engine.available = { scramjet: true, uv: true, transports: { scramjet: { libcurl: true, epoxy: true }, uv: { libcurl: true, epoxy: true } } }; }
+  }
+  return engine.available;
+}
+
+function waitActive(reg) {
+  return new Promise((resolve, reject) => {
+    const sw = reg.installing || reg.waiting || reg.active;
+    if (!sw) return reject(new Error("the service worker did not start"));
+    if (sw.state === "activated") return resolve(sw);
+    sw.addEventListener("statechange", () => {
+      if (sw.state === "activated") resolve(sw);
+      if (sw.state === "redundant") reject(new Error("the service worker failed to install (in Codespaces, set port 8080 to Public)"));
+    });
+  });
+}
+async function registerSW(path, scope) {
+  if (!("serviceWorker" in navigator)) throw new Error("this browser doesn't support service workers");
+  if (!window.isSecureContext) throw new Error("the site must be opened over HTTPS (or localhost)");
+  const reg = await navigator.serviceWorker.register(path, { scope, updateViaCache: "none" });
+  return withTimeout(waitActive(reg), 15000, "timed out starting the service worker");
+}
+
+async function makeScramjetTransport(kind) {
+  let t;
+  if (kind === "epoxy") {
+    await loadScript("/sj-epoxy/index.js");
+    const E = self.EpoxyTransport && (self.EpoxyTransport.default || self.EpoxyTransport);
+    if (typeof E !== "function") throw new Error("the Epoxy transport didn't load");
+    t = new E({ wisp: wispUrl });
+  } else {
+    const m = await import("/sj-libcurl/index.mjs");
+    const C = m.LibcurlClient || m.default;
+    if (typeof C !== "function") throw new Error("the libcurl transport didn't load");
+    t = new C({ wisp: wispUrl });
+  }
+  if (typeof t.init === "function") await t.init();
+  return t;
+}
+
+async function startScramjet() {
+  await registerSW("/sw.js", "/");
+  if (!navigator.serviceWorker.controller) {
+    await Promise.race([new Promise((r) => navigator.serviceWorker.addEventListener("controllerchange", r, { once: true })), sleep(4000)]);
+  }
+  if (!navigator.serviceWorker.controller) {
+    if (!sessionStorage.getItem("wiap:swReload")) {
+      sessionStorage.setItem("wiap:swReload", "1");
+      saveTabs();
+      location.reload();
+      await new Promise(() => {});
+    }
+    throw new Error("the service worker isn't controlling the page yet; reload once");
+  }
+  sessionStorage.removeItem("wiap:swReload");
+  await loadScript("/scramjet/scramjet.js");
+  await loadScript("/controller/controller.api.js");
+  if (!self.$scramjetController || !self.$scramjetController.Controller) throw new Error("Scramjet's controller didn't load");
+  const transport = await makeScramjetTransport(settings.transport);
+  const { Controller } = self.$scramjetController;
+  const scramjetConfig = self.$scramjet && self.$scramjet.defaultConfig;
+  const paths = { scramjetPath: "/scramjet/scramjet.js", wasmPath: "/scramjet/scramjet.wasm", injectPath: "/controller/controller.inject.js" };
+  const opts = { serviceworker: navigator.serviceWorker.controller, transport, config: paths, ...paths };
+  if (scramjetConfig) opts.scramjetConfig = scramjetConfig;
+  engine.sj = new Controller(opts);
+  if (typeof engine.sj.wait === "function") await withTimeout(engine.sj.wait(), 20000, "Scramjet didn't start in time");
+  await sleep(150);
+  // Browsers put idle service workers to sleep; a small ping keeps Scramjet's routes alive.
+  clearInterval(engine.keepalive);
+  engine.keepalive = setInterval(() => { try { navigator.serviceWorker.controller?.postMessage("keepalive"); } catch {} }, 15000);
+}
+
+async function startUV() {
+  await loadScript("/uv/uv.bundle.js");
+  await loadScript("/uv-config.js");
+  await registerSW("/uv-sw.js", "/service/");
+  let mod;
+  try { mod = await import("/baremux/index.mjs"); } catch { await loadScript("/baremux/index.js"); mod = self.BareMux; }
+  if (!engine.uvConn) engine.uvConn = new mod.BareMuxConnection("/baremux/worker.js");
+  await setUVTransport();
+}
+async function setUVTransport() {
+  if (settings.transport === "epoxy") await engine.uvConn.setTransport("/epoxy/index.mjs", [{ wisp: wispUrl }]);
+  else await engine.uvConn.setTransport("/libcurl/index.mjs", [{ wisp: wispUrl, websocket: wispUrl }]);
+}
+
+function ensureReady() {
+  if (engine.ready) return engine.ready;
+  engine.ready = (async () => {
+    const av = await getAvailable();
+    const order = settings.engine === "uv" ? ["uv", "scramjet"] : ["scramjet", "uv"];
+    let lastErr = null;
+    for (const name of order) {
+      if (!av[name]) continue;
+      if (av.transports && av.transports[name] && !av.transports[name][settings.transport]) {
+        const other = settings.transport === "libcurl" ? "epoxy" : "libcurl";
+        if (av.transports[name][other]) settings.transport = other;
+      }
+      engine.current = name;
+      setStatus("wait", `Starting ${ENGINE_NAMES[name]}…`);
+      try {
+        await (name === "scramjet" ? startScramjet() : startUV());
+        setStatus("ok", `Connected with ${ENGINE_NAMES[name]} + ${TRANSPORT_NAMES[settings.transport]}`);
+        if (name !== settings.engine && lastErr) toast(`${ENGINE_NAMES[settings.engine]} couldn't start (${lastErr.message}). Using ${ENGINE_NAMES[name]} for now.`);
+        paintEngine();
+        return name;
+      } catch (e) {
+        console.warn("[wiap]", name, e);
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error("no proxy engine is installed on the server");
+  })().catch((e) => {
+    engine.ready = null;
+    setStatus("bad", "Not connected: " + e.message);
+    throw e;
+  });
+  return engine.ready;
+}
+
+async function switchTransport(v) {
+  if (!TRANSPORT_NAMES[v] || v === settings.transport) return;
+  settings.transport = v;
+  store.set("transport", v);
+  paintEngine();
+  try {
+    const name = await ensureReady();
+    setStatus("wait", "Switching connection…");
+    if (name === "uv") await setUVTransport();
+    else if (engine.sj && typeof engine.sj.setTransport === "function") await engine.sj.setTransport(await makeScramjetTransport(v));
+    else { saveTabs(); location.reload(); return; }
+    setStatus("ok", `Connected with ${ENGINE_NAMES[name]} + ${TRANSPORT_NAMES[v]}`);
+    toast("Switched to " + TRANSPORT_NAMES[v]);
+    tabs.forEach((t) => { if (t.url && t.loaded) loadInto(t, t.url, false); });
+  } catch (e) {
+    toast("Couldn't switch: " + e.message);
+  }
+}
+function switchEngine(v) {
+  if (!ENGINE_NAMES[v] || v === settings.engine) return;
+  settings.engine = v;
+  store.set("engine", v);
+  saveTabs();
+  toast("Switching to " + ENGINE_NAMES[v] + "…");
+  setTimeout(() => location.reload(), 400);
+}
+
+/* ---------- reading the real address out of a proxied one ---------- */
+function decodeProxied(href) {
+  if (typeof href !== "string" || !href.startsWith(ORIGIN)) return null;
+  const rest = href.slice(ORIGIN.length);
+  if (rest.startsWith("/service/") && self.__uv$config) {
+    try { return __uv$config.decodeUrl(rest.slice("/service/".length)); } catch { return null; }
+  }
+  const m = rest.match(/(https?:\/\/.*|https?%3A.*)$/i);
+  if (!m) return null;
+  let u = m[1];
+  if (/^https?%3A/i.test(u)) { try { u = decodeURIComponent(u); } catch {} }
+  return isHttp(u) ? u : null;
+}
+function realUrl(href, t) {
+  if (!href) return null;
+  href = String(href).trim();
+  if (/^(javascript|data|blob|about|mailto|tel):/i.test(href)) return null;
+  if (href.startsWith(ORIGIN)) return decodeProxied(href);
+  if (isHttp(href)) return href;
+  try { return new URL(href, t && t.url ? t.url : undefined).href; } catch { return null; }
+}
+
+/* ================= tabs ================= */
+const tabs = [];
+let active = null, seq = 0;
+
+function saveTabs() {
+  try {
+    sessionStorage.setItem("wiap:tabs", JSON.stringify({ urls: tabs.map((t) => t.url), active: Math.max(0, tabs.indexOf(active)) }));
+  } catch {}
+}
+
+function frameFor(t) {
+  if (!t.frame) {
+    const f = document.createElement("iframe");
+    f.title = "Page";
+    f.hidden = true;
+    f.setAttribute("allow", "fullscreen; autoplay; clipboard-read; clipboard-write; encrypted-media; picture-in-picture; camera; microphone; display-capture; gamepad; gyroscope; accelerometer");
+    f.addEventListener("load", () => onFrameLoad(t));
+    $("frames").appendChild(f);
+    t.frame = f;
+  }
+  return t.frame;
+}
+
+function newTab(url, background) {
+  const t = { id: ++seq, url: null, title: "", frame: null, sj: null, btn: null, loading: false, loaded: false, tries: 0 };
+  tabs.push(t);
+  if (url) { t.url = url; t.title = hostOf(url); t.loading = true; frameFor(t); }
+  if (!background || !active) select(t);
+  else renderTabs();
+  if (url) navigate(url, t);
+  saveTabs();
+  return t;
+}
+
+function select(t) {
+  active = t;
+  tabs.forEach((x) => { if (x.frame) x.frame.hidden = !(x === t && x.url); });
+  if (t.url && !t.loaded && !t.loading) navigate(t.url, t);
+  syncChrome();
+  renderTabs();
+  saveTabs();
+}
+
+function syncChrome() {
+  const t = active;
+  $("emptyBrowser").hidden = !!(t && t.url);
+  $("status").hidden = true;
+  if (document.activeElement !== $("address")) $("address").value = (t && t.url) || "";
+  $("loadbar").hidden = !(t && t.loading);
+  updateStar();
+}
+
+function closeTab(t) {
+  const i = tabs.indexOf(t);
+  if (i < 0) return;
+  if (t.frame) t.frame.remove();
+  if (t.btn) t.btn.remove();
+  tabs.splice(i, 1);
+  if (!tabs.length) { active = null; newTab(); }
+  else if (active === t) select(tabs[Math.min(i, tabs.length - 1)]);
+  else renderTabs();
+  saveTabs();
+}
+
+function renderTabs() {
+  const newBtn = $("newTab");
+  tabs.forEach((t) => {
+    if (!t.btn) {
+      const b = document.createElement("div");
+      b.className = "tab";
+      b.setAttribute("role", "tab");
+      b.tabIndex = 0;
+      b.innerHTML = '<span></span><button type="button" class="x" aria-label="Close tab" title="Close tab"><svg class="ic"><use href="#i-close"/></svg></button>';
+      b.addEventListener("click", (e) => (e.target.closest(".x") ? closeTab(t) : select(t)));
+      b.addEventListener("auxclick", (e) => { if (e.button === 1) { e.preventDefault(); closeTab(t); } });
+      b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(t); } });
+      t.btn = b;
+    }
+    if (t.btn.parentNode !== $("tabs")) $("tabs").insertBefore(t.btn, newBtn);
+    const label = t.url ? t.title || hostOf(t.url) : "New tab";
+    const span = t.btn.firstChild;
+    if (span.textContent !== label) { span.textContent = label; t.btn.title = label; }
+    t.btn.setAttribute("aria-selected", String(t === active));
+    t.btn.classList.toggle("loading", t.loading);
+  });
+  const open = tabs.filter((t) => t.url).length;
+  $("tabCount").hidden = !open;
+  $("tabCount").textContent = open;
+}
+
+function showStatus(text, isError, retry) {
+  const s = $("status");
+  s.textContent = text;
+  s.className = "status" + (isError ? " error" : "");
+  if (retry) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chipbtn";
+    b.textContent = "Try again";
+    b.onclick = retry;
+    row.appendChild(b);
+    const other = engine.current === "scramjet" ? "uv" : "scramjet";
+    if (engine.available && engine.available[other]) {
+      const sw = document.createElement("button");
+      sw.type = "button";
+      sw.className = "chipbtn";
+      sw.textContent = "Use " + ENGINE_NAMES[other];
+      sw.onclick = () => switchEngine(other);
+      row.appendChild(sw);
+    }
+    s.appendChild(row);
+  }
+  s.hidden = false;
+}
+
+function loadInto(t, url, record) {
+  const f = frameFor(t);
+  t.loading = true;
+  t.loaded = true;
+  if (engine.current === "scramjet") {
+    if (!t.sj) t.sj = engine.sj.createFrame(f);
+    t.sj.go(url);
+  } else {
+    f.src = __uv$config.prefix + __uv$config.encodeUrl(url);
+  }
+  if (record) addVisit(url, hostOf(url));
+  if (t === active) { f.hidden = false; $("loadbar").hidden = false; }
+  renderTabs();
+}
+
+async function navigate(input, t) {
+  const url = toUrl(input);
+  if (!url) return;
+  if (!t) t = active && !active.url ? active : null;
+  if (!t) { newTab(url); setView("browser"); return; }
+  t.url = url;
+  t.title = hostOf(url);
+  t.loading = true;
+  t.tries = 0;
+  frameFor(t);
+  saveTabs();
+  if (t === active) { $("address").value = url; syncChrome(); if (view !== "browser") setView("browser"); }
+  const s = $("status");
+  if (!engine.current && t === active) showStatus("Connecting…");
+  try {
+    await ensureReady();
+  } catch (e) {
+    t.loading = false;
+    t.loaded = false;
+    renderTabs();
+    if (t === active) { $("loadbar").hidden = true; showStatus("Couldn't start the proxy: " + e.message, true, () => navigate(url, t)); }
+    return;
+  }
+  if (t === active) s.hidden = true;
+  try { loadInto(t, url, true); }
+  catch (e) { t.loading = false; renderTabs(); if (t === active) showStatus("Couldn't open that page: " + e.message, true, () => navigate(url, t)); }
+  saveTabs();
+}
+
+function sync(t) {
+  if (!t.frame || !t.url || !t.loaded) return;
+  try {
+    const w = t.frame.contentWindow;
+    const real = decodeProxied(w.location.href);
+    if (real && real !== t.url) { t.url = real; addVisit(real, hostOf(real)); saveTabs(); }
+    const title = (w.document.title || "").trim();
+    if (title && title !== t.title) { t.title = title; retitleVisit(t.url, title); }
+  } catch {}
+  if (t === active) { if (document.activeElement !== $("address")) $("address").value = t.url; updateStar(); }
+}
+
+// Keep new windows and "open in new tab" links (like sign-in pop-ups) inside the proxy.
+function hookFrame(t) {
+  let w;
+  try { w = t.frame.contentWindow; if (!w || w.__wiapHooked) return; w.__wiapHooked = true; } catch { return; }
+  try {
+    w.document.addEventListener("click", (e) => {
+      const a = e.target && e.target.closest && e.target.closest("a[target]");
+      if (!a) return;
+      const target = (a.getAttribute("target") || "").toLowerCase();
+      if (!target || target === "_self" || target === "_parent" || target === "_top") return;
+      const real = realUrl(a.href, t);
+      if (!real) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      newTab(real, e.ctrlKey || e.metaKey);
+    }, true);
+  } catch {}
+  try {
+    const original = w.open;
+    w.open = function (u) {
+      const real = u ? realUrl(String(u), t) : null;
+      if (!real) return original ? original.apply(this, arguments) : null;
+      const nt = newTab(real);
+      return nt.frame ? nt.frame.contentWindow : null;
+    };
+  } catch {}
+}
+
+function onFrameLoad(t) {
+  if (!t.url || !t.loaded) return;
+  // Scramjet can briefly miss the very first request; if we landed on our own 404, try again.
+  try {
+    if (t.frame.contentDocument && t.frame.contentDocument.querySelector('meta[name="wiap-404"]') && t.tries < 3) {
+      t.tries++;
+      setTimeout(() => loadInto(t, t.url, false), 500 * t.tries);
+      return;
+    }
+  } catch {}
+  t.loading = false;
+  if (t === active) $("loadbar").hidden = true;
+  sync(t);
+  hookFrame(t);
+  renderTabs();
+}
+
+setInterval(() => { tabs.forEach(sync); renderTabs(); }, 1000);
+
+/* ================= history ================= */
+function addVisit(url, title) {
+  if (!isHttp(url)) return;
+  const old = visits.find((h) => h.url === url);
+  visits = [{ url, title: (old && old.title) || title || hostOf(url), t: Date.now() }, ...visits.filter((h) => h.url !== url)].slice(0, 100);
+  store.set("history", visits);
+  renderVisits();
+}
+function retitleVisit(url, title) {
+  const h = visits.find((x) => x.url === url);
+  if (h && h.title !== title) { h.title = title; store.set("history", visits); renderVisits(); }
+}
+function renderVisits() {
+  $("hist").replaceChildren(...visits.slice(0, 40).map((h) => { const o = document.createElement("option"); o.value = h.url; o.label = h.title; return o; }));
+  const recent = visits.slice(0, 8);
+  $("recentBox").hidden = !recent.length;
+  $("recent").replaceChildren(...recent.map((h) => {
+    const a = document.createElement("a");
+    a.href = "#";
+    a.textContent = h.title || hostOf(h.url);
+    a.title = h.url;
+    a.addEventListener("click", (e) => { e.preventDefault(); navigate(h.url); });
+    return a;
+  }));
+}
+
+/* ================= shortcuts ================= */
+let editing = false, addMode = null;
+function saveShortcuts() { store.set("shortcuts2", shortcuts); renderShortcuts(); updateStar(); }
+function renderShortcuts() {
+  const box = $("quick");
+  box.classList.toggle("editing", editing);
+  const tiles = shortcuts.map((s, i) => {
+    const a = document.createElement("a");
+    a.className = "tile";
+    a.href = "#";
+    a.title = s.url;
+    const b = document.createElement("b");
+    b.textContent = (s.name.trim()[0] || "?").toUpperCase();
+    b.style.background = gradientFor(s.name);
+    const span = document.createElement("span");
+    span.textContent = s.name;
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "x";
+    x.setAttribute("aria-label", "Remove " + s.name);
+    x.innerHTML = '<svg class="ic"><use href="#i-close"/></svg>';
+    a.append(b, span, x);
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (e.target.closest(".x")) { shortcuts.splice(i, 1); saveShortcuts(); }
+      else if (!editing) navigate(s.url);
+    });
+    return a;
+  });
+  if (editing) {
+    const add = document.createElement("a");
+    add.className = "tile add";
+    add.href = "#";
+    add.innerHTML = '<b><svg class="ic"><use href="#i-plus"/></svg></b><span>Add</span>';
+    add.addEventListener("click", (e) => { e.preventDefault(); openAdd("shortcut"); });
+    tiles.push(add);
+  }
+  box.replaceChildren(...tiles);
+  $("editQuick").textContent = editing ? "Done editing" : "Edit shortcuts";
+}
+function openAdd(mode, name = "", url = "") {
+  addMode = mode;
+  $("addTitle").textContent = mode === "game" ? "Add a game" : "Add shortcut";
+  $("addSubmit").textContent = mode === "game" ? "Add game" : "Add shortcut";
+  $("addName").value = name;
+  $("addUrl").value = url;
+  $("addDlg").showModal();
+  $(name ? "addUrl" : "addName").focus();
+}
+$("addForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const url = toUrl($("addUrl").value);
+  const name = $("addName").value.trim();
+  if (!url || !name) return;
+  if (addMode === "game") window.dispatchEvent(new CustomEvent("wiap:addgame", { detail: { name, url } }));
+  else { shortcuts.push({ name, url }); saveShortcuts(); toast("Added " + name); }
+  $("addDlg").close();
+});
+$("editQuick").onclick = () => { editing = !editing; renderShortcuts(); };
+function updateStar() {
+  const star = $("star");
+  const on = !!(active && active.url && shortcuts.some((s) => s.url === active.url));
+  star.classList.toggle("on", on);
+  star.title = on ? "Remove from shortcuts" : "Add to shortcuts";
+  star.setAttribute("aria-label", star.title);
+}
+$("star").onclick = () => {
+  if (!active || !active.url) return;
+  const i = shortcuts.findIndex((s) => s.url === active.url);
+  if (i >= 0) { shortcuts.splice(i, 1); toast("Removed from shortcuts"); }
+  else { shortcuts.push({ name: (active.title || hostOf(active.url)).slice(0, 30), url: active.url }); toast("Added to shortcuts"); }
+  saveShortcuts();
+};
+
+/* ================= settings page ================= */
+function paintSeg(id, value) { $(id).querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.v === value))); }
+function seg(id, value, onChange) {
+  $(id).querySelectorAll("button").forEach((b) => { b.onclick = () => { if (b.disabled) return; paintSeg(id, b.dataset.v); onChange(b.dataset.v); }; });
+  paintSeg(id, value);
+}
+function paintEngine() {
+  paintSeg("engineSeg", settings.engine);
+  paintSeg("transportSeg", settings.transport);
+  const av = engine.available;
+  if (av) {
+    $("engineSeg").querySelectorAll("button").forEach((b) => { b.disabled = !av[b.dataset.v]; b.title = av[b.dataset.v] ? "" : "Not installed on the server"; });
+    const tr = av.transports && av.transports[engine.current || settings.engine];
+    if (tr) $("transportSeg").querySelectorAll("button").forEach((b) => { b.disabled = !tr[b.dataset.v]; });
+  }
+  $("engineName").textContent = ENGINE_NAMES[engine.current || settings.engine];
+}
+seg("engineSeg", settings.engine, switchEngine);
+seg("transportSeg", settings.transport, switchTransport);
+function setSearch(v) {
+  settings.search = v;
+  store.set("search", v);
+  paintSeg("searchSeg", v);
+  $("engineSelect").value = v;
+}
+seg("searchSeg", settings.search, setSearch);
+$("engineSelect").addEventListener("change", (e) => { setSearch(e.target.value); $("homeAddress").focus(); });
+seg("modeSeg", settings.mode, (v) => { settings.mode = v; store.set("mode", v); applyTheme(); });
+SWATCHES.forEach((c) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.dataset.color = c;
+  b.style.background = c;
+  b.setAttribute("aria-label", "Theme colour " + c);
+  b.onclick = () => { settings.accent = c; store.set("accent", c); applyTheme(); };
+  $("swatches").appendChild(b);
+});
+$("accent").addEventListener("input", (e) => { settings.accent = e.target.value; store.set("accent", settings.accent); applyTheme(); });
+$("reconnect").onclick = async () => {
+  engine.ready = null;
+  try { await ensureReady(); toast("Reconnected"); } catch (e) { toast("Couldn't connect: " + e.message); }
+};
+$("cloak").onclick = () => {
+  const w = window.open("about:blank", "_blank");
+  if (!w) return toast("Pop-up blocked. Allow pop-ups for this site and try again.");
+  const d = w.document;
+  d.documentElement.style.height = "100%";
+  d.body.style.cssText = "margin:0;height:100%;overflow:hidden;background:#f6f7fa";
+  const f = d.createElement("iframe");
+  f.src = ORIGIN + "/";
+  f.style.cssText = "border:0;width:100%;height:100%";
+  f.setAttribute("allow", "fullscreen; autoplay; camera; microphone; display-capture; clipboard-read; clipboard-write; gamepad");
+  d.body.appendChild(f);
+};
+$("clearHist").onclick = () => { visits = []; store.set("history", visits); renderVisits(); toast("History cleared"); };
+$("exportData").onclick = () => {
+  const data = {};
+  store.keys().forEach((k) => { if (k !== "wiap:uid") data[k] = localStorage.getItem(k); });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ wiap: 1, data }, null, 2)], { type: "application/json" }));
+  a.download = "will-i-am-proxy-backup.json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+$("importData").onclick = () => $("importFile").click();
+$("importFile").addEventListener("change", async (e) => {
+  try {
+    const j = JSON.parse(await e.target.files[0].text());
+    if (!j || j.wiap !== 1 || typeof j.data !== "object") throw new Error();
+    Object.entries(j.data).forEach(([k, v]) => { if (k.startsWith("wiap:") && k !== "wiap:uid" && typeof v === "string") localStorage.setItem(k, v); });
+    toast("Imported. Reloading…");
+    setTimeout(() => location.reload(), 700);
+  } catch { toast("That isn't a Will i am proxy backup file."); }
+  e.target.value = "";
+});
+$("resetAll").onclick = (e) => {
+  const b = e.currentTarget;
+  if (!b.dataset.armed) {
+    b.dataset.armed = "1";
+    b.textContent = "Click again to confirm";
+    setTimeout(() => { delete b.dataset.armed; b.textContent = "Reset everything"; }, 3000);
+    return;
+  }
+  const keepUid = uid;
+  store.clear();
+  store.set("uid", keepUid);
+  location.reload();
+};
+document.querySelectorAll("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d || e.target.closest("[data-close]")) d.close(); }));
+
+/* ================= toolbar and keys ================= */
+function activeWin() { try { return active && active.url && active.frame ? active.frame.contentWindow : null; } catch { return null; } }
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const v = $("address").value;
+  if (!active) newTab();
+  navigate(v, active);
+  $("address").blur();
+});
+$("homeForm").addEventListener("submit", (e) => { e.preventDefault(); const v = $("homeAddress").value; $("homeAddress").value = ""; navigate(v); });
+$("address").addEventListener("focus", () => $("address").select());
+$("address").addEventListener("keydown", (e) => { if (e.key === "Escape") { $("address").value = (active && active.url) || ""; $("address").blur(); } });
+$("newTab").onclick = () => { newTab(); setView("browser"); $("address").focus(); };
+$("back").onclick = () => { try { activeWin().history.back(); } catch {} };
+$("forward").onclick = () => { try { activeWin().history.forward(); } catch {} };
+$("reload").onclick = () => {
+  if (!active || !active.url) return;
+  active.loading = true;
+  $("loadbar").hidden = false;
+  renderTabs();
+  try { activeWin().location.reload(); } catch { loadInto(active, active.url, false); }
+};
+$("fullscreen").onclick = () => { if (active && active.frame) active.frame.requestFullscreen?.(); };
+$("homeOnline").onclick = () => window.WIAP.toggleChat && window.WIAP.toggleChat(true);
+
+document.addEventListener("keydown", (e) => {
+  if (e.altKey && !e.ctrlKey && !e.metaKey) {
+    const k = e.key.toLowerCase();
+    if (k === "t") { e.preventDefault(); newTab(); setView("browser"); $("address").focus(); }
+    else if (k === "w") { e.preventDefault(); if (active) closeTab(active); }
+    else if (k === "c") { e.preventDefault(); window.WIAP.toggleChat && window.WIAP.toggleChat(); }
+    else if (k === "a") { e.preventDefault(); setView("ai"); }
+    else if (k === "g") { e.preventDefault(); setView("games"); }
+    else if (k === "h") { e.preventDefault(); setView("home"); }
+    else if (k === "s") { e.preventDefault(); toggleSidebar(); }
+    else if (/^[1-9]$/.test(k) && tabs[+k - 1]) { e.preventDefault(); select(tabs[+k - 1]); setView("browser"); }
+    return;
+  }
+  if (e.key === "/" && !isTyping(e.target) && !document.querySelector("dialog[open]") && (view === "home" || view === "browser")) {
+    e.preventDefault();
+    (view === "browser" ? $("address") : $("homeAddress")).focus();
+  }
+});
+
+/* ================= clock ================= */
+function tick() {
+  const d = new Date();
+  const h = d.getHours();
+  $("greet").textContent = h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  $("clock").textContent = d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }) + " · " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+tick();
+setInterval(tick, 10_000);
+
+/* ================= picture viewers ================= */
+function openViewer(id, focusId) { $(id).hidden = false; $(focusId).focus(); }
+function closeViewers() { document.querySelectorAll(".viewer").forEach((v) => (v.hidden = true)); }
+$("heroLogo").onclick = () => openViewer("secret", "secretBack");
+$("secretBack").onclick = () => { closeViewers(); $("heroLogo").focus(); };
+$("viewerBack").onclick = closeViewers;
+document.querySelectorAll(".viewer").forEach((v) => v.addEventListener("click", (e) => { if (e.target === v) closeViewers(); }));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeViewers(); });
+
+/* ================= shared API for chat.js, ai.js, games.js ================= */
+window.WIAP = {
+  toast, store, isTyping, uid, gradientFor, hueOf, setView, openAdd,
+  open(url) { navigate(url); },
+  showPicture(src) { $("viewerImg").src = src; openViewer("viewer", "viewerBack"); },
+};
+
+/* ================= start ================= */
+applyTheme();
+paintEngine();
+setSearch(settings.search);
+renderShortcuts();
+renderVisits();
+setStatus("wait", "Starting up…");
+
+(function restore() {
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem("wiap:tabs") || "null"); } catch {}
+  const q = new URLSearchParams(location.search).get("q");
+  if (saved && Array.isArray(saved.urls) && saved.urls.some(Boolean)) {
+    saved.urls.forEach((u) => {
+      const t = { id: ++seq, url: isHttp(u) ? u : null, title: isHttp(u) ? hostOf(u) : "", frame: null, sj: null, btn: null, loading: false, loaded: false, tries: 0 };
+      tabs.push(t);
+    });
+    active = tabs[Math.min(saved.active || 0, tabs.length - 1)];
+    renderTabs();
+    if (active.url) { select(active); setView("browser"); } else setView("home");
+  } else {
+    newTab();
+    setView("home");
+  }
+  if (q) navigate(q);
+})();
+getAvailable().then(() => { paintEngine(); ensureReady().catch(() => {}); });
