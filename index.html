@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Will i am proxy</title>
+  <meta name="description" content="A fast web proxy with games, AI and chat, running in your browser.">
+  <meta name="theme-color" content="#ffffff">
+  <link id="favicon" rel="icon" href="/logo.png">
+  <link rel="apple-touch-icon" href="/logo.png">
+  <script>
+    try {
+      var s = function (k) { return JSON.parse(localStorage.getItem("wiap:" + k)); };
+      if (s("mode") === "dark") document.documentElement.dataset.theme = "dark";
+      if (/^#[0-9a-f]{6}$/i.test(s("accent"))) document.documentElement.style.setProperty("--accent", s("accent"));
+      if (s("sideHidden") === true) document.documentElement.classList.add("side-hidden");
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+  <script src="/chat.js" defer></script>
+  <script src="/ai.js" defer></script>
+  <script src="/games.js" defer></script>
+</head>
+<body data-view="home">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-6h3v6h5V9.5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5S9.5 6.1 12 3.5z"/></symbol>
+    <symbol id="i-pad" viewBox="0 0 24 24"><path d="M7 8h10a4 4 0 0 1 4 4v1.5a3.5 3.5 0 0 1-6.3 2.1L14 14.5h-4l-.7 1.1A3.5 3.5 0 0 1 3 13.5V12a4 4 0 0 1 4-4z"/><path d="M8 10.5v3M6.5 12h3M15.5 11.2h.01M17.5 13h.01"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3c.6 4.2 2.8 6.4 7 7-4.2.6-6.4 2.8-7 7-.6-4.2-2.8-6.4-7-7 4.2-.6 6.4-2.8 7-7zM18.5 15.5c.3 1.6 1 2.3 2.5 2.5-1.5.2-2.2.9-2.5 2.5-.3-1.6-1-2.3-2.5-2.5 1.5-.2 2.2-.9 2.5-2.5z"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3 5.5 5.5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-reload" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5.5-5.5 4 4 2.5-2.5 4.5 4.5"/></symbol>
+    <symbol id="i-cam" viewBox="0 0 24 24"><path d="M3.5 8.5h3.5l1.8-2.5h6.4l1.8 2.5h3.5v11h-17z"/><circle cx="12" cy="13.5" r="3.5"/></symbol>
+    <symbol id="i-shot" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-5 16-3.5-6.5z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-side" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></symbol>
+    <symbol id="i-blank" viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8 8h8M8 12h5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></symbol>
+      </svg>
+
+
+  <!-- ============ sidebar ============ -->
+  <nav class="side" aria-label="Main">
+    <div class="side-top">
+      <button type="button" class="brand" data-go="home" title="Home">
+        <span class="logo-badge"><img src="/logo.png" alt="" width="34" height="34" onerror="this.style.visibility='hidden'"></span>
+        <span class="brand-name" id="brand">Will i am proxy</span>
+      </button>
+      <button type="button" class="ghost side-toggle" id="sideToggle" title="Hide sidebar (Alt+S)" aria-label="Hide sidebar"><svg class="ic"><use href="#i-side"/></svg></button>
+    </div>
+    <div class="side-nav">
+      <button type="button" class="nav-item" data-go="home"><svg class="ic"><use href="#i-home"/></svg><span>Home</span></button>
+      <button type="button" class="nav-item" data-go="browser"><svg class="ic"><use href="#i-globe"/></svg><span>Browser</span><em class="count" id="tabCount" hidden>0</em></button>
+      <button type="button" class="nav-item" data-go="games"><svg class="ic"><use href="#i-pad"/></svg><span>Games</span></button>
+      <button type="button" class="nav-item ai-item" data-go="ai"><svg class="ic"><use href="#i-spark"/></svg><span>Verity AI</span></button>
+      <button type="button" class="nav-item" id="railChat"><svg class="ic"><use href="#i-chat"/></svg><span>Chat</span><em class="count hot" id="chatBadge" hidden>0</em></button>
+      <button type="button" class="nav-item" data-go="settings"><svg class="ic"><use href="#i-gear"/></svg><span>Settings</span></button>
+    </div>
+    <button type="button" class="status-card" id="statusCard" data-go="settings" title="Connection settings">
+      <i class="dot" id="connDot"></i>
+      <span class="status-text"><b id="engineName">Scramjet</b><small id="connName">libcurl</small></span>
+    </button>
+  </nav>
+
+  <button type="button" class="side-show" id="sideShow" title="Show sidebar (Alt+S)" aria-label="Show sidebar"><svg class="ic"><use href="#i-side"/></svg></button>
+
+  <!-- ============ main ============ -->
+  <div class="main">
+
+    <!-- HOME -->
+    <section class="view view-home" id="view-home" aria-label="Home">
+      <header class="home-bar">
+        <div class="hello"><b id="greet">Hello</b><span id="clock">--:--</span></div>
+        <div class="home-chips">
+          <button type="button" class="chip-btn" id="homeOnline"><i class="live"></i><span>Chat</span></button>
+          <div class="pill" id="pill" data-state="wait" title="Connection"><i></i><span id="pillText">Starting up…</span></div>
+        </div>
+      </header>
+
+      <div class="hero">
+        <button type="button" class="orb" id="heroLogo" aria-label="Show the secret picture">
+          <span class="logo-badge big"><img src="/logo.png" alt="" width="150" height="150" onerror="this.style.visibility='hidden'"></span>
+        </button>
+        <h1 class="wordmark" id="title">Will i am proxy</h1>
+        <div class="stripes" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <p class="tagline">Browse anything. Play games. Ask Verity. Talk to everyone.</p>
+
+        <form id="homeForm" class="omni big" autocomplete="off">
+          <svg class="ic omni-ic"><use href="#i-search"/></svg>
+          <input id="homeAddress" type="text" inputmode="url" spellcheck="false" list="hist"
+                 placeholder="Search or enter a web address" aria-label="Search or enter a web address" autofocus>
+          <select class="engine" id="engineSelect" aria-label="Search engine">
+            <option value="google">Google</option>
+            <option value="bing">Bing</option>
+            <option value="duckduckgo">DuckDuckGo</option>
+            <option value="brave">Brave</option>
+          </select>
+          <button type="submit" class="go">Go</button>
+        </form>
+
+        <div class="quick" id="quick"></div>
+        <button type="button" id="editQuick" class="linkbtn">Edit shortcuts</button>
+      </div>
+
+      <div class="widgets">
+        <article class="card w-ai" data-go="ai">
+          <header><svg class="ic"><use href="#i-spark"/></svg><h2>Verity AI</h2><span class="tag-sm" id="aiWidgetModel">Claude</span></header>
+          <form class="mini-ask" id="miniAsk" autocomplete="off">
+            <input id="miniAskInput" type="text" placeholder="Ask Verity anything…" aria-label="Ask Verity AI">
+            <button type="submit" aria-label="Ask"><svg class="ic"><use href="#i-send"/></svg></button>
+          </form>
+        </article>
+        <article class="card w-games">
+          <header><svg class="ic"><use href="#i-pad"/></svg><h2>Games</h2><button type="button" class="linkbtn inline" data-go="games">See all</button></header>
+          <div class="mini-games" id="miniGames"></div>
+        </article>
+        <article class="card w-chat">
+          <header><svg class="ic"><use href="#i-chat"/></svg><h2>Live chat</h2><span class="tag-sm" id="chatWidgetOnline">…</span></header>
+          <div class="mini-chat" id="miniChat"><p class="faint">No messages yet.</p></div>
+          <button type="button" class="btn small" id="openChatWidget">Open chat</button>
+        </article>
+      </div>
+
+      <div class="recent" id="recentBox" hidden>
+        <h2>Jump back in</h2>
+        <div class="recent-list" id="recent"></div>
+      </div>
+      <p class="keys"><kbd>/</kbd> search <span class="sep"></span><kbd>Alt</kbd><kbd>S</kbd> sidebar <span class="sep"></span><kbd>Alt</kbd><kbd>T</kbd> new tab <span class="sep"></span><kbd>Alt</kbd><kbd>W</kbd> close tab <span class="sep"></span><kbd>Alt</kbd><kbd>C</kbd> chat <span class="sep"></span><kbd>Alt</kbd><kbd>A</kbd> Verity AI</p>
+    </section>
+
+    <!-- BROWSER -->
+    <section class="view view-browser" id="view-browser" aria-label="Browser">
+      <div class="tabs" id="tabs" role="tablist" aria-label="Tabs">
+        <button type="button" class="newtab" id="newTab" title="New tab (Alt+T)" aria-label="New tab"><svg class="ic"><use href="#i-plus"/></svg></button>
+      </div>
+      <div class="bar">
+        <button type="button" class="ghost" id="back" title="Back" aria-label="Back"><svg class="ic"><use href="#i-back"/></svg></button>
+        <button type="button" class="ghost" id="forward" title="Forward" aria-label="Forward"><svg class="ic"><use href="#i-fwd"/></svg></button>
+        <button type="button" class="ghost" id="reload" title="Reload" aria-label="Reload"><svg class="ic"><use href="#i-reload"/></svg></button>
+        <form id="form" class="omni" autocomplete="off">
+          <input id="address" type="text" inputmode="url" spellcheck="false" list="hist" placeholder="Search or enter a web address" aria-label="Address">
+          <button type="submit" class="go">Go</button>
+        </form>
+        <button type="button" class="ghost" id="star" title="Add to shortcuts" aria-label="Add to shortcuts"><svg class="ic"><use href="#i-star"/></svg></button>
+        <button type="button" class="ghost" id="fullscreen" title="Fullscreen" aria-label="Fullscreen"><svg class="ic"><use href="#i-full"/></svg></button>
+      </div>
+      <div class="loadbar" id="loadbar" hidden></div>
+      <div class="frames" id="frames">
+        <div class="empty-browser" id="emptyBrowser">
+          <svg class="ic big"><use href="#i-globe"/></svg>
+          <p>No pages open. Search above, or pick something from Home or Games.</p>
+        </div>
+        <div id="status" class="status" role="status" hidden></div>
+      </div>
+    </section>
+
+    <!-- GAMES -->
+    <section class="view view-games" id="view-games" aria-label="Games">
+      <header class="page-head">
+        <div><h1>Games</h1><p>Every game opens through the proxy, right here.</p></div>
+        <label class="search-field"><svg class="ic"><use href="#i-search"/></svg><input id="gameSearch" type="search" placeholder="Search games" aria-label="Search games"></label>
+      </header>
+      <div class="chips cats" id="gameCats"></div>
+      <div class="game-grid" id="gameGrid"></div>
+      <p class="fine">Games are made and hosted by their own creators. Want one that isn't here? Use "Add a game" with its web address.</p>
+    </section>
+
+    <!-- VERITY AI -->
+    <section class="view view-ai" id="view-ai" aria-label="Verity AI">
+      <canvas id="rain" aria-hidden="true"></canvas>
+      <div class="ai-shell">
+        <header class="ai-head">
+          <div class="ai-title"><svg class="ic"><use href="#i-spark"/></svg><h1>Verity AI</h1></div>
+          <div class="ai-models" id="aiModels" role="radiogroup" aria-label="AI model">
+            <button type="button" role="radio" data-v="claude">Claude<i></i></button>
+            <button type="button" role="radio" data-v="chatgpt">ChatGPT<i></i></button>
+            <button type="button" role="radio" data-v="gemini">Gemini<i></i></button>
+          </div>
+          <button type="button" class="ai-new" id="aiNew"><svg class="ic"><use href="#i-plus"/></svg>New chat</button>
+        </header>
+        <div class="ai-log" id="aiLog">
+          <div class="ai-empty" id="aiEmpty">
+            <h2>What can I help with?</h2>
+            <p id="aiEmptyHint">Pick a model above, then ask anything.</p>
+            <div class="ai-suggest" id="aiSuggest">
+              <button type="button">Explain black holes like I'm 12</button>
+              <button type="button">Make me a 5-question quiz on the French Revolution</button>
+              <button type="button">Help me write a polite email to my teacher</button>
+              <button type="button">Give me a fun fact about octopuses</button>
+            </div>
+          </div>
+        </div>
+        <form class="ai-compose" id="aiForm" autocomplete="off">
+          <textarea id="aiInput" rows="1" maxlength="8000" placeholder="Message Verity…" aria-label="Message Verity"></textarea>
+          <button type="submit" class="ai-send" id="aiSend" aria-label="Send"><svg class="ic"><use href="#i-send"/></svg></button>
+        </form>
+        <p class="ai-fine">Verity can make mistakes. Check important facts.</p>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="view view-settings" id="view-settings" aria-label="Settings">
+      <header class="page-head"><div><h1>Settings</h1><p>Everything here is saved in this browser only.</p></div></header>
+      <div class="set-grid">
+        <article class="card set">
+          <h2>Proxy engine</h2>
+          <p class="hint">Scramjet handles YouTube, games and modern sites best. Ultraviolet is the backup.</p>
+          <div class="seg" id="engineSeg" role="radiogroup" aria-label="Proxy engine">
+            <button type="button" role="radio" data-v="scramjet">Scramjet</button>
+            <button type="button" role="radio" data-v="uv">Ultraviolet</button>
+          </div>
+          <h3>Connection</h3>
+          <div class="seg" id="transportSeg" role="radiogroup" aria-label="Connection type">
+            <button type="button" role="radio" data-v="libcurl">libcurl</button>
+            <button type="button" role="radio" data-v="epoxy">Epoxy</button>
+          </div>
+          <div class="row between"><span class="hint flat" id="connText">Starting up…</span><button type="button" id="reconnect" class="chipbtn">Reconnect</button></div>
+        </article>
+
+        <article class="card set">
+          <h2>Appearance</h2>
+          <div class="seg" id="modeSeg" role="radiogroup" aria-label="Theme">
+            <button type="button" role="radio" data-v="light">Light</button>
+            <button type="button" role="radio" data-v="dark">Dark</button>
+          </div>
+          <div class="swatches" id="swatches"></div>
+          <label class="custom">Custom colour <input type="color" id="accent"></label>
+          <h3>Search engine</h3>
+          <div class="seg four" id="searchSeg" role="radiogroup" aria-label="Search engine">
+            <button type="button" role="radio" data-v="google">Google</button>
+            <button type="button" role="radio" data-v="bing">Bing</button>
+            <button type="button" role="radio" data-v="duckduckgo">DuckDuckGo</button>
+            <button type="button" role="radio" data-v="brave">Brave</button>
+          </div>
+        </article>
+
+
+
+        <article class="card set">
+          <h2>Chat</h2>
+          <div class="row between"><span class="hint flat">Your name</span><button type="button" class="chipbtn" id="chatNameBtn2">Change name</button></div>
+          <div class="seg small" id="blurSeg" role="radiogroup" aria-label="Pictures">
+            <button type="button" role="radio" data-v="on">Blur pictures</button>
+            <button type="button" role="radio" data-v="off">Show pictures</button>
+          </div>
+          <div class="row panic-row">
+            <label class="lbl grow">Moderator key <input id="modKey" class="field" type="password" autocomplete="off"></label>
+            <button type="button" class="chipbtn" id="modLogin">Log in</button>
+          </div>
+        </article>
+
+        <article class="card set">
+          <h2>Blank tab mode</h2>
+          <p class="hint">Opens the proxy inside a new about:blank tab, so the address bar shows about:blank instead of this site's address. Allow pop-ups if nothing happens.</p>
+          <button type="button" id="cloak" class="btn small"><svg class="ic"><use href="#i-blank"/></svg>Open in a blank tab</button>
+        </article>
+
+        <article class="card set">
+          <h2>Your data</h2>
+          <p class="hint">Back up your settings, shortcuts and games, or move them to another device.</p>
+          <div class="row">
+            <button type="button" id="exportData" class="chipbtn">Export</button>
+            <button type="button" id="importData" class="chipbtn">Import</button>
+            <input type="file" id="importFile" accept="application/json" hidden>
+          </div>
+          <div class="row">
+            <button type="button" id="clearHist" class="chipbtn">Clear history</button>
+            <button type="button" id="clearAI" class="chipbtn">Clear Verity chats</button>
+            <button type="button" id="resetAll" class="chipbtn danger">Reset everything</button>
+          </div>
+        </article>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============ chat drawer ============ -->
+  <aside class="chat" id="chat" aria-label="Public chat" hidden>
+    <header class="chat-head">
+      <div>
+        <h2>Public chat</h2>
+        <p class="chat-sub"><i class="live" id="chatLive"></i><span id="chatOnline">Connecting…</span></p>
+      </div>
+      <button type="button" class="chipbtn danger" id="chatClear" hidden>Clear chat</button>
+      <button type="button" class="ghost" id="chatClose" aria-label="Close chat"><svg class="ic"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="chat-log" id="chatLog" aria-live="polite">
+      <p class="chat-empty" id="chatEmpty">No messages yet. Say hi!</p>
+    </div>
+    <div class="chat-preview" id="chatPreview" hidden>
+      <img id="chatPreviewImg" alt="Picture to send">
+      <button type="button" class="x" id="chatPreviewX" aria-label="Remove picture"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="chat-as">Chatting as <button type="button" class="linkbtn inline" id="chatNameBtn">…</button></div>
+    <form class="chat-form" id="chatForm" autocomplete="off">
+      <div class="chat-tools">
+        <button type="button" class="ghost" id="chatImg" title="Send a picture" aria-label="Send a picture"><svg class="ic"><use href="#i-image"/></svg></button>
+        <button type="button" class="ghost" id="chatShot" title="Send a screenshot" aria-label="Send a screenshot"><svg class="ic"><use href="#i-shot"/></svg></button>
+        <button type="button" class="ghost" id="chatCam" title="Take a photo" aria-label="Take a photo"><svg class="ic"><use href="#i-cam"/></svg></button>
+      </div>
+      <input id="chatText" type="text" maxlength="500" placeholder="Message everyone" aria-label="Message">
+      <button type="submit" class="send" id="chatSend" aria-label="Send"><svg class="ic"><use href="#i-send"/></svg></button>
+    </form>
+    <input type="file" id="chatFile" accept="image/*" hidden>
+  </aside>
+
+  <datalist id="hist"></datalist>
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <div class="viewer" id="secret" hidden>
+    <img src="/secret.jpg" alt="Secret picture" onerror="this.style.display='none'">
+    <button type="button" class="btn" id="secretBack">&larr; Back to menu</button>
+  </div>
+  <div class="viewer" id="viewer" hidden>
+    <img id="viewerImg" alt="Picture from chat">
+    <button type="button" class="btn" id="viewerBack">&larr; Back</button>
+  </div>
+
+  <dialog id="camDlg">
+    <div class="sheet">
+      <div class="sheet-head"><h2>Take a photo</h2><button type="button" class="ghost" data-close aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+      <video id="camVideo" playsinline muted></video>
+      <div class="actions"><button type="button" class="chipbtn" id="camFlip">Switch camera</button><button type="button" class="btn" id="camSnap">Take photo</button></div>
+    </div>
+  </dialog>
+  <dialog id="addDlg">
+    <form class="sheet" id="addForm">
+      <div class="sheet-head"><h2 id="addTitle">Add shortcut</h2><button type="button" class="ghost" data-close aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+      <label class="lbl">Name <input id="addName" class="field" type="text" maxlength="30" required></label>
+      <label class="lbl">Address <input id="addUrl" class="field" type="text" spellcheck="false" placeholder="example.com" required></label>
+      <div class="actions"><button type="submit" class="btn" id="addSubmit">Add</button></div>
+    </form>
+  </dialog>
+  <dialog id="nameDlg">
+    <form class="sheet" id="nameForm">
+      <div class="sheet-head"><h2>Your chat name</h2><button type="button" class="ghost" data-close aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
+      <label class="lbl">Name <input id="nameInput" class="field" type="text" maxlength="24" required></label>
+      <div class="actions"><button type="submit" class="btn">Save name</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

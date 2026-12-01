@@ -1,200 +1,260 @@
-// Verity AI: relays chats to Claude, ChatGPT or Gemini using the server owner's API keys.
-// Keys live in .ai-keys.json (never uploaded to GitHub) or in environment variables.
-// The file is re-read automatically, so adding a key needs no restart.
-import { readFileSync, existsSync, statSync } from "node:fs";
+"use strict";
+// Verity AI: chat with Claude, ChatGPT or Gemini through this server, over a black page with fat yellow rain.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const { toast, store, uid } = window.WIAP;
+  const LABELS = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini" };
+  const logEl = $("aiLog"), input = $("aiInput"), sendBtn = $("aiSend");
 
-const PROVIDERS = {
-  claude: { label: "Claude", env: "ANTHROPIC_API_KEY", model: "claude-sonnet-5-5" },
-  chatgpt: { label: "ChatGPT", env: "OPENAI_API_KEY", model: "chat-latest" },
-  gemini: { label: "Gemini", env: "GEMINI_API_KEY", model: "gemini-3.8-flash" },
-};
-const SYSTEM = "You are Verity AI, a friendly, helpful assistant built into the Will i am proxy dashboard. " +
-  "Answer clearly and concisely. Use short paragraphs, and markdown code blocks for code.";
-const MAX_MESSAGES = 30;
-const MAX_CHARS = 24_000;
-const PER_USER = { count: 20, windowMs: 10 * 60_000 };
-const UID_RE = /^[a-z0-9]{8,40}$/;
-const BASE = {
-  claude: process.env.AI_BASE_CLAUDE || "https://api.anthropic.com",
-  chatgpt: process.env.AI_BASE_CHATGPT || "https://api.openai.com",
-  gemini: process.env.AI_BASE_GEMINI || "https://generativelanguage.googleapis.com",
-};
+  let provider = store.get("aiProvider", "claude");
+  if (!LABELS[provider]) provider = "claude";
+  let convo = store.get("aiChat", []);
+  if (!Array.isArray(convo)) convo = [];
+  convo = convo.filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string").slice(-40);
+  let status = {}, busy = null;
 
-export function createAI({ keyFile }) {
-  let cache = { t: 0, mtime: 0, data: {} };
-  const usage = new Map(); // uid or ip -> [timestamps]
-  let day = new Date().toDateString(), dayCount = 0;
-
-  function settings() {
-    const t = Date.now();
-    if (t - cache.t > 3000) {
-      cache.t = t;
-      try {
-        const mtime = existsSync(keyFile) ? statSync(keyFile).mtimeMs : 0;
-        if (mtime !== cache.mtime) { cache.mtime = mtime; cache.data = mtime ? JSON.parse(readFileSync(keyFile, "utf8")) : {}; }
-      } catch { cache.data = {}; }
-    }
-    const d = cache.data || {};
-    const out = { dailyLimit: Number(d.dailyLimit) > 0 ? Number(d.dailyLimit) : 300, providers: {} };
-    for (const [id, p] of Object.entries(PROVIDERS)) {
-      const entry = d[id] || {};
-      out.providers[id] = { key: process.env[p.env] || String(entry.key || "").trim(), model: String(entry.model || p.model) };
-    }
-    return out;
+  /* ---------- rain ---------- */
+  const canvas = $("rain"), ctx = canvas.getContext("2d");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let drops = [], splashes = [], raf = 0, W = 0, H = 0, dpr = 1;
+  function resize() {
+    dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    W = canvas.clientWidth; H = canvas.clientHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const n = Math.round(Math.min(140, W / (reduce ? 40 : 13)));
+    drops = Array.from({ length: n }, () => newDrop(true));
   }
-
-  function json(res, code, obj) {
-    res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    res.end(JSON.stringify(obj));
-  }
-  function readJson(req) {
-    return new Promise((resolve, reject) => {
-      const chunks = [];
-      let size = 0;
-      req.on("data", (c) => { size += c.length; if (size > 200_000) { reject(new Error("too big")); req.destroy(); } else chunks.push(c); });
-      req.on("end", () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}")); } catch { reject(new Error("bad")); } });
-      req.on("error", reject);
-    });
-  }
-  const ipOf = (req) => (String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() || req.socket.remoteAddress || "?");
-
-  function limited(key, max) {
-    const t = Date.now();
-    const list = (usage.get(key) || []).filter((x) => t - x < PER_USER.windowMs);
-    if (list.length >= max) { usage.set(key, list); return true; }
-    list.push(t);
-    usage.set(key, list);
-    if (usage.size > 5000) usage.clear();
-    return false;
-  }
-
-  function buildRequest(id, cfg, messages) {
-    if (id === "claude") {
-      return {
-        url: BASE.claude + "/v1/messages",
-        headers: { "content-type": "application/json", "x-api-key": cfg.key, "anthropic-version": "2023-06-01" },
-        body: { model: cfg.model, max_tokens: 2048, system: SYSTEM, stream: true, messages },
-      };
-    }
-    if (id === "chatgpt") {
-      return {
-        url: BASE.chatgpt + "/v1/chat/completions",
-        headers: { "content-type": "application/json", authorization: "Bearer " + cfg.key },
-        body: { model: cfg.model, stream: true, messages: [{ role: "system", content: SYSTEM }, ...messages] },
-      };
-    }
+  function newDrop(anywhere) {
+    const z = Math.random();
     return {
-      url: `${BASE.gemini}/v1beta/models/${encodeURIComponent(cfg.model)}:streamGenerateContent?alt=sse`,
-      headers: { "content-type": "application/json", "x-goog-api-key": cfg.key },
-      body: {
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
-      },
+      x: Math.random() * W, y: anywhere ? Math.random() * H : -Math.random() * 200 - 40,
+      w: 2.5 + z * 5.5, len: 26 + z * 70, v: (reduce ? 1.2 : 7) + z * (reduce ? 1 : 12), a: 0.25 + z * 0.65,
     };
   }
-
-  function pickText(id, evt) {
-    if (id === "claude") return evt.type === "content_block_delta" && evt.delta && evt.delta.type === "text_delta" ? evt.delta.text : "";
-    if (id === "chatgpt") return evt.choices && evt.choices[0] && evt.choices[0].delta && evt.choices[0].delta.content || "";
-    const parts = evt.candidates && evt.candidates[0] && evt.candidates[0].content && evt.candidates[0].content.parts;
-    return Array.isArray(parts) ? parts.map((p) => p.text || "").join("") : "";
-  }
-  function pickError(id, evt) {
-    if (id === "claude" && evt.type === "error") return evt.error && evt.error.message;
-    return evt.error && (evt.error.message || String(evt.error));
-  }
-
-  async function chatRoute(req, res) {
-    let body;
-    try { body = await readJson(req); } catch { return json(res, 400, { error: "That message is too long." }); }
-    const id = String(body.provider || "");
-    const s = settings();
-    const cfg = s.providers[id];
-    if (!cfg) return json(res, 400, { error: "Pick Claude, ChatGPT or Gemini." });
-    if (!cfg.key) return json(res, 503, { error: `${PROVIDERS[id].label} isn't set up on this server yet. The owner needs to add an API key.` });
-    const uid = String(body.uid || "");
-    if (!UID_RE.test(uid)) return json(res, 400, { error: "Reload the page and try again." });
-
-    const raw = Array.isArray(body.messages) ? body.messages.slice(-MAX_MESSAGES) : [];
-    const messages = [];
-    let chars = 0;
-    for (const m of raw) {
-      const role = m && m.role === "assistant" ? "assistant" : "user";
-      const content = String((m && m.content) || "").slice(0, 8000);
-      if (!content.trim()) continue;
-      chars += content.length;
-      // Providers need alternating turns; merge repeats.
-      if (messages.length && messages[messages.length - 1].role === role) messages[messages.length - 1].content += "\n\n" + content;
-      else messages.push({ role, content });
+  function frame() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.lineCap = "round";
+    for (const d of drops) {
+      ctx.strokeStyle = `rgba(250, 204, 21, ${d.a * 0.22})`;
+      ctx.lineWidth = d.w * 2.6;
+      ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - d.len * 0.06, d.y + d.len); ctx.stroke();
+      ctx.strokeStyle = `rgba(253, 224, 71, ${d.a})`;
+      ctx.lineWidth = d.w;
+      ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - d.len * 0.06, d.y + d.len); ctx.stroke();
+      d.y += d.v; d.x -= d.v * 0.06;
+      if (d.y > H) {
+        if (!reduce && d.w > 4.5 && splashes.length < 60) splashes.push({ x: d.x, y: H - 2, r: 2, a: d.a });
+        Object.assign(d, newDrop(false));
+      }
     }
-    while (chars > MAX_CHARS && messages.length > 1) chars -= messages.shift().content.length;
-    while (messages.length && messages[0].role !== "user") messages.shift();
-    if (!messages.length || messages[messages.length - 1].role !== "user") return json(res, 400, { error: "Type a message first." });
-
-    if (new Date().toDateString() !== day) { day = new Date().toDateString(); dayCount = 0; }
-    if (dayCount >= s.dailyLimit) return json(res, 429, { error: "Verity AI has reached today's limit on this server. Try again tomorrow." });
-    if (limited("u:" + uid, PER_USER.count) || limited("ip:" + ipOf(req), PER_USER.count * 6)) {
-      return json(res, 429, { error: "You're sending messages too fast. Wait a few minutes and try again." });
+    for (let i = splashes.length - 1; i >= 0; i--) {
+      const s = splashes[i];
+      ctx.strokeStyle = `rgba(250, 204, 21, ${s.a})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(s.x, s.y, s.r, s.r * 0.3, 0, Math.PI, 2 * Math.PI); ctx.stroke();
+      s.r += 1.4; s.a -= 0.04;
+      if (s.a <= 0) splashes.splice(i, 1);
     }
-    dayCount++;
+    raf = requestAnimationFrame(frame);
+  }
+  function startRain() { if (raf) return; resize(); raf = requestAnimationFrame(frame); }
+  function stopRain() { cancelAnimationFrame(raf); raf = 0; }
+  window.addEventListener("resize", () => { if (raf) resize(); });
+  window.addEventListener("wiap:view", (e) => {
+    if (e.detail === "ai") { startRain(); refreshStatus(); setTimeout(() => input.focus(), 0); scrollDown(); }
+    else stopRain();
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stopRain(); else if (document.body.dataset.view === "ai") startRain(); });
 
-    const r = buildRequest(id, cfg, messages);
+  /* ---------- markdown-lite (escaped first, so it's safe) ---------- */
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  function inline(s) {
+    return esc(s)
+      .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(^|[\s(])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="#" data-url="$2">$1</a>');
+  }
+  function render(md) {
+    const out = [];
+    const parts = md.split(/```/);
+    parts.forEach((part, i) => {
+      if (i % 2) {
+        const nl = part.indexOf("\n");
+        const code = nl >= 0 ? part.slice(nl + 1) : part;
+        out.push("<pre><code>" + esc(code.replace(/\n$/, "")) + "</code></pre>");
+        return;
+      }
+      for (const block of part.split(/\n{2,}/)) {
+        const lines = block.split("\n").filter((l) => l.trim());
+        if (!lines.length) continue;
+        if (lines.every((l) => /^\s*[-*•]\s+/.test(l))) out.push("<ul>" + lines.map((l) => "<li>" + inline(l.replace(/^\s*[-*•]\s+/, "")) + "</li>").join("") + "</ul>");
+        else if (lines.every((l) => /^\s*\d+[.)]\s+/.test(l))) out.push("<ol>" + lines.map((l) => "<li>" + inline(l.replace(/^\s*\d+[.)]\s+/, "")) + "</li>").join("") + "</ol>");
+        else if (/^#{1,4}\s/.test(lines[0]) && lines.length === 1) out.push("<p><strong>" + inline(lines[0].replace(/^#{1,4}\s/, "")) + "</strong></p>");
+        else out.push("<p>" + lines.map(inline).join("<br>") + "</p>");
+      }
+    });
+    return out.join("");
+  }
+  logEl.addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-url]");
+    if (a) { e.preventDefault(); window.WIAP.open(a.dataset.url); }
+  });
+
+  /* ---------- conversation ---------- */
+  const scrollDown = () => { logEl.scrollTop = logEl.scrollHeight; };
+  function save() { store.set("aiChat", convo.slice(-40)); }
+  function bubble(m) {
+    const wrap = document.createElement("div");
+    wrap.className = "ai-msg " + (m.role === "user" ? "user" : "bot");
+    const who = document.createElement("span");
+    who.className = "who";
+    who.textContent = m.role === "user" ? "You" : "Verity · " + (LABELS[m.provider] || "AI");
+    const b = document.createElement("div");
+    b.className = "ai-bubble" + (m.error ? " err" : "");
+    if (m.role === "user" || m.error) b.textContent = m.content;
+    else b.innerHTML = render(m.content);
+    wrap.append(who, b);
+    if (m.role === "assistant" && !m.error) {
+      const tools = document.createElement("div");
+      tools.className = "ai-tools";
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.innerHTML = '<svg class="ic"><use href="#i-copy"/></svg>Copy';
+      copy.onclick = async () => { try { await navigator.clipboard.writeText(m.content); toast("Copied"); } catch { toast("Couldn't copy."); } };
+      tools.appendChild(copy);
+      wrap.appendChild(tools);
+    }
+    return { wrap, b };
+  }
+  function renderAll() {
+    logEl.querySelectorAll(".ai-msg").forEach((x) => x.remove());
+    $("aiEmpty").hidden = convo.length > 0;
+    convo.forEach((m) => logEl.appendChild(bubble(m).wrap));
+    scrollDown();
+  }
+
+  function setProvider(v) {
+    provider = v;
+    store.set("aiProvider", v);
+    $("aiModels").querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.v === v)));
+    $("aiWidgetModel").textContent = LABELS[v];
+    paintHint();
+  }
+  function paintHint() {
+    const s = status[provider];
+    $("aiEmptyHint").textContent = !s ? "Pick a model above, then ask anything."
+      : s.ready ? `You're talking to ${LABELS[provider]}. Ask anything.`
+      : `${LABELS[provider]} isn't set up on this server yet. The owner adds an API key in the .ai-keys.json file.`;
+  }
+  $("aiModels").querySelectorAll("button").forEach((b) => (b.onclick = () => setProvider(b.dataset.v)));
+  async function refreshStatus() {
+    try {
+      const j = await (await fetch("/ai/status", { cache: "no-store" })).json();
+      status = j.providers || {};
+      $("aiModels").querySelectorAll("button").forEach((b) => {
+        const s = status[b.dataset.v];
+        b.querySelector("i").className = s && s.ready ? "ready" : "";
+        b.title = s ? (s.ready ? `${LABELS[b.dataset.v]} (${s.model})` : `${LABELS[b.dataset.v]} isn't set up yet`) : "";
+      });
+      paintHint();
+    } catch {}
+  }
+
+  function setBusy(ctl) {
+    busy = ctl;
+    sendBtn.classList.toggle("stop", !!ctl);
+    sendBtn.innerHTML = ctl ? '<svg class="ic"><use href="#i-stop"/></svg>' : '<svg class="ic"><use href="#i-send"/></svg>';
+    sendBtn.setAttribute("aria-label", ctl ? "Stop" : "Send");
+  }
+
+  async function ask(text) {
+    text = String(text || "").trim();
+    if (!text || busy) return;
+    $("aiEmpty").hidden = true;
+    const userMsg = { role: "user", content: text };
+    convo.push(userMsg);
+    logEl.appendChild(bubble(userMsg).wrap);
+    const botMsg = { role: "assistant", content: "", provider };
+    const view = bubble(botMsg);
+    view.b.classList.add("typing");
+    logEl.appendChild(view.wrap);
+    view.wrap.querySelector(".ai-tools").hidden = true;
+    scrollDown();
+    save();
+
     const ctl = new AbortController();
-    req.on("close", () => { if (!res.writableEnded) ctl.abort(); });
-    let upstream;
+    setBusy(ctl);
+    const history = convo.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.content }));
     try {
-      upstream = await fetch(r.url, { method: "POST", headers: r.headers, body: JSON.stringify(r.body), signal: ctl.signal });
-    } catch {
-      return json(res, 502, { error: `Couldn't reach ${PROVIDERS[id].label}. Check the server's internet connection.` });
-    }
-    if (!upstream.ok) {
-      let msg = "";
-      try { const t = await upstream.text(); const j = JSON.parse(t); msg = (j.error && (j.error.message || j.error)) || t; } catch {}
-      const hint = upstream.status === 401 || upstream.status === 403 ? " The API key may be wrong." : upstream.status === 404 ? ` The model "${cfg.model}" may not exist; change it in .ai-keys.json.` : "";
-      return json(res, 502, { error: `${PROVIDERS[id].label} said: ${String(msg).slice(0, 300) || upstream.status}.${hint}` });
-    }
-
-    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
-    const reader = upstream.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
-    try {
+      const r = await fetch("/ai/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider, uid, messages: history }),
+        signal: ctl.signal,
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || "Verity couldn't answer right now.");
+      }
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let pendingPaint = false;
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let nl;
-        while ((nl = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, nl).trim();
-          buf = buf.slice(nl + 1);
-          if (!line.startsWith("data:")) continue;
-          const data = line.slice(5).trim();
-          if (!data || data === "[DONE]") continue;
-          let evt;
-          try { evt = JSON.parse(data); } catch { continue; }
-          const err = pickError(id, evt);
-          if (err) { res.write("\n\n[Error: " + String(err).slice(0, 200) + "]"); continue; }
-          const text = pickText(id, evt);
-          if (text) res.write(text);
+        botMsg.content += dec.decode(value, { stream: true });
+        if (!pendingPaint) {
+          pendingPaint = true;
+          requestAnimationFrame(() => { pendingPaint = false; view.b.innerHTML = render(botMsg.content); scrollDown(); });
         }
       }
-    } catch {}
-    res.end();
+      if (!botMsg.content.trim()) throw new Error("Verity didn't send anything back. Try again.");
+      convo.push(botMsg);
+    } catch (e) {
+      if (e.name === "AbortError") {
+        if (botMsg.content.trim()) convo.push(botMsg);
+      } else {
+        botMsg.error = true;
+        botMsg.content = e.message || "Something went wrong.";
+        convo.push(botMsg);
+      }
+    } finally {
+      setBusy(null);
+      save();
+      const fresh = bubble(botMsg).wrap;
+      view.wrap.replaceWith(fresh);
+      scrollDown();
+      input.focus();
+    }
   }
 
-  function handle(req, res) {
-    if (!req.url.startsWith("/ai/")) return false;
-    const path = req.url.split("?")[0];
-    if (req.method === "GET" && path === "/ai/status") {
-      const s = settings();
-      const providers = {};
-      for (const [id, p] of Object.entries(PROVIDERS)) providers[id] = { label: p.label, ready: !!s.providers[id].key, model: s.providers[id].model };
-      json(res, 200, { providers });
-    } else if (req.method === "POST" && path === "/ai/chat") {
-      chatRoute(req, res).catch(() => { if (!res.headersSent) json(res, 500, { error: "Something went wrong." }); else res.end(); });
-    } else json(res, 404, { error: "Not found." });
-    return true;
-  }
+  $("aiForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (busy) { busy.abort(); return; }
+    const t = input.value;
+    input.value = "";
+    autosize();
+    ask(t);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("aiForm").requestSubmit(); }
+  });
+  function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 176) + "px"; }
+  input.addEventListener("input", autosize);
+  $("aiSuggest").querySelectorAll("button").forEach((b) => (b.onclick = () => ask(b.textContent)));
+  $("aiNew").onclick = () => { if (busy) busy.abort(); convo = []; save(); renderAll(); input.focus(); };
+  $("clearAI").onclick = () => { convo = []; save(); renderAll(); toast("Verity chats cleared"); };
+  $("miniAsk").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const t = $("miniAskInput").value;
+    $("miniAskInput").value = "";
+    window.WIAP.setView("ai");
+    ask(t);
+  });
 
-  return { handle };
-}
+  setProvider(provider);
+  renderAll();
+  refreshStatus();
+})();
