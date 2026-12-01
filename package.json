@@ -1,0 +1,27 @@
+{
+  "name": "will-i-am-proxy",
+  "version": "2.0.0",
+  "description": "Will i am proxy: a fast web proxy with games, AI and live chat.",
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "dependencies": {
+    "@fastify/compress": "^8.0.1",
+    "@fastify/static": "^8.0.4",
+    "@mercuryworkshop/bare-mux": "^2.1.7",
+    "@mercuryworkshop/epoxy-transport": "^2.1.27",
+    "@mercuryworkshop/libcurl-transport": "^1.5.2",
+    "@mercuryworkshop/scramjet": "^2.1.0",
+    "@mercuryworkshop/scramjet-controller": "^0.1.0",
+    "@mercuryworkshop/wisp-js": "^0.4.1",
+    "@titaniumnetwork-dev/ultraviolet": "^3.2.10",
+    "fastify": "^5.2.1",
+    "sj-epoxy": "npm:@mercuryworkshop/epoxy-transport@^3.0.1",
+    "sj-libcurl": "npm:@mercuryworkshop/libcurl-transport@^2.0.5"
+  }
+}
