@@ -714,6 +714,11 @@ $("cloak").onclick = () => {
   const w = window.open("about:blank", "_blank");
   if (!w) return toast("Pop-up blocked. Allow pop-ups for this site and try again.");
   const d = w.document;
+  d.title = proxyName();
+  const icon = d.createElement("link");
+  icon.rel = "icon";
+  icon.href = ORIGIN + "/logo.png";
+  d.head.appendChild(icon);
   d.documentElement.style.height = "100%";
   d.body.style.cssText = "margin:0;height:100%;overflow:hidden;background:#f6f7fa";
   const f = d.createElement("iframe");
@@ -826,6 +831,8 @@ function applyName() {
   $("brand").textContent = n;
   $("title").textContent = n;
   document.title = n;
+  // In Blank tab mode the proxy runs inside the about:blank tab, so rename that tab too.
+  try { if (window.top !== window && window.top.location.href === "about:blank") window.top.document.title = n; } catch {}
   $("proxyName").value = n === DEFAULT_NAME ? "" : n;
 }
 $("nameSetForm").addEventListener("submit", (e) => {
