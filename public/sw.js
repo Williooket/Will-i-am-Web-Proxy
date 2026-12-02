@@ -5,12 +5,15 @@ importScripts("/controller/controller.sw.js");
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 // A new id every time the browser starts this worker. After a Chromebook sleeps, the page
-// asks for it: a different id means the worker was restarted and Scramjet must start fresh.
+// fetches it: a different id means the worker was restarted and Scramjet must start fresh.
+// (This uses a fetch, not a message, so it can never get mixed up with Scramjet's own messages.)
 const BOOT = Date.now().toString(36) + Math.random().toString(36).slice(2);
-self.addEventListener("message", (event) => {
-  if (event.data === "wiap:ping" && event.ports && event.ports[0]) event.ports[0].postMessage(BOOT);
-});
+self.addEventListener("message", () => {}); // keep-alive pings from the page
 self.addEventListener("fetch", (event) => {
+  if (new URL(event.request.url).pathname === "/__wiap/boot") {
+    event.respondWith(new Response(BOOT, { headers: { "Cache-Control": "no-store" } }));
+    return;
+  }
   try {
     if (self.$scramjetController && self.$scramjetController.shouldRoute(event)) {
       event.respondWith(self.$scramjetController.route(event));

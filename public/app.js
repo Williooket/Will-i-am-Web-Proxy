@@ -222,18 +222,25 @@ async function startScramjet() {
   engine.boot = await pingSW();
   // Browsers put idle service workers to sleep; a small ping keeps Scramjet's routes alive.
   clearInterval(engine.keepalive);
-  engine.keepalive = setInterval(() => { if (!document.hidden) { try { navigator.serviceWorker.controller?.postMessage("keepalive"); } catch {} } }, 15000);
+  engine.keepalive = setInterval(() => { try { navigator.serviceWorker.controller?.postMessage("keepalive"); } catch {} }, 15000);
 }
-function pingSW(ms = 2500) {
-  const c = navigator.serviceWorker && navigator.serviceWorker.controller;
-  if (!c) return Promise.resolve(null);
-  return new Promise((done) => {
-    const ch = new MessageChannel();
-    const timer = setTimeout(() => done(null), ms);
-    ch.port1.onmessage = (e) => { clearTimeout(timer); done(e.data); };
-    try { c.postMessage("wiap:ping", [ch.port2]); } catch { clearTimeout(timer); done(null); }
-  });
+async function pingSW(ms = 2500) {
+  if (!navigator.serviceWorker || !navigator.serviceWorker.controller) return null;
+  const ctl = new AbortController();
+  const stop = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch("/__wiap/boot", { cache: "no-store", signal: ctl.signal });
+    return r.ok ? await r.text() : null; // a 404 means the worker didn't answer
+  } catch { return null; }
+  finally { clearTimeout(stop); }
 }
+// If the browser swaps in a new service worker (for example after an update), Scramjet is
+// still tied to the old one and every page would 404. Reload once to reconnect.
+if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("controllerchange", () => {
+  if (!engine.sj || engine.current !== "scramjet") return;
+  engine.stale = true;
+  if (anyPageOpen()) { saveTabs(); location.reload(); }
+});
 
 async function startUV() {
   await loadScript("/uv/uv.bundle.js");
