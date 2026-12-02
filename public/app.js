@@ -30,11 +30,12 @@ const store = {
   keys() { try { return Object.keys(localStorage).filter((k) => k.startsWith("wiap:")); } catch { return []; } },
   clear() { this.keys().forEach((k) => { try { localStorage.removeItem(k); } catch {} }); },
 };
-if (store.get("design", 0) < 3) {
+if (store.get("design", 0) < 4) {
+  // New dark dashboard: everyone starts on dark once. Light is still one click away in Settings.
   try { ["accent", "mode", "collapsed"].forEach((k) => localStorage.removeItem("wiap:" + k)); } catch {}
-  delete document.documentElement.dataset.theme;
+  document.documentElement.dataset.theme = "dark";
   document.documentElement.style.removeProperty("--accent");
-  store.set("design", 3);
+  store.set("design", 4);
 }
 const isHex = (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
 const isHttp = (v) => typeof v === "string" && /^https?:\/\//i.test(v);
@@ -45,7 +46,8 @@ const settings = {
   transport: pick(store.get("transport", "libcurl"), (v) => !!TRANSPORT_NAMES[v], "libcurl"),
   search: pick(store.get("search", store.get("engineSearch", "duckduckgo")), (v) => !!SEARCH[v], "duckduckgo"),
   accent: pick(store.get("accent", SWATCHES[0]), isHex, SWATCHES[0]),
-  mode: store.get("mode", "light") === "dark" ? "dark" : "light",
+  mode: store.get("mode", "dark") === "light" ? "light" : "dark",
+  clock: store.get("clock", "24") === "12" ? "12" : "24",
 };
 const clean = (list, ok) => (Array.isArray(list) ? list.filter(ok) : []);
 let shortcuts = clean(store.get("shortcuts2", DEFAULT_SHORTCUTS), (s) => s && typeof s.name === "string" && isHttp(s.url));
@@ -106,6 +108,8 @@ function applyTheme() {
   r.style.setProperty("--accent", settings.accent);
   r.style.setProperty("--accent-ink", inkFor(settings.accent));
   if (settings.mode === "dark") r.dataset.theme = "dark"; else delete r.dataset.theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = settings.mode === "dark" ? "#060b16" : "#ffffff";
   $("accent").value = settings.accent;
   document.querySelectorAll("#swatches button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.color === settings.accent)));
 }
@@ -800,14 +804,38 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* ================= clock ================= */
+const pad = (n) => String(n).padStart(2, "0");
 function tick() {
   const d = new Date();
   const h = d.getHours();
   $("greet").textContent = h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-  $("clock").textContent = d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }) + " · " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const h12 = h % 12 || 12;
+  $("clockHM").textContent = (settings.clock === "12" ? h12 : pad(h)) + ":" + pad(d.getMinutes());
+  $("clockS").textContent = pad(d.getSeconds());
+  $("clockAP").textContent = settings.clock === "12" ? (h < 12 ? "AM" : "PM") : "";
+  $("clockDate").textContent = d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
 }
-tick();
-setInterval(() => { if (!document.hidden) tick(); }, 10_000);
+// Ticks every second, but only while you can see the home page.
+setInterval(() => { if (!document.hidden && view === "home") tick(); }, 1000);
+seg("clockSeg", settings.clock, (v) => { settings.clock = v; store.set("clock", v); tick(); });
+
+/* ================= proxy name ================= */
+function proxyName() { const n = store.get("name", ""); return typeof n === "string" && n.trim() ? n.trim().slice(0, 30) : DEFAULT_NAME; }
+function applyName() {
+  const n = proxyName();
+  $("brand").textContent = n;
+  $("title").textContent = n;
+  document.title = n;
+  $("proxyName").value = n === DEFAULT_NAME ? "" : n;
+}
+$("nameSetForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const n = $("proxyName").value.trim().slice(0, 30);
+  store.set("name", n);
+  applyName();
+  toast(n ? "Renamed to " + n : "Name reset");
+});
+$("proxyNameReset").onclick = () => { store.set("name", ""); applyName(); toast("Back to " + DEFAULT_NAME); };
 
 /* ================= picture viewers ================= */
 function openViewer(id, focusId) { $(id).hidden = false; $(focusId).focus(); }
@@ -984,6 +1012,8 @@ window.WIAP = {
 
 /* ================= start ================= */
 applyTheme();
+applyName();
+tick();
 paintEngine();
 setSearch(settings.search);
 paintExit();

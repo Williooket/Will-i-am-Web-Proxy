@@ -26,15 +26,15 @@
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #0a1426;
-  --surface: #0f1c34;
-  --raised: #16253f;
-  --field: #0c172c;
-  --line: #1f2d49;
-  --line2: #2c3d5f;
-  --ink: #f3f5fa;
-  --muted: #9ba7c0;
-  --faint: #67748f;
+  --bg: #060b16;
+  --surface: #0c1424;
+  --raised: #131d31;
+  --field: #09111f;
+  --line: #182339;
+  --line2: #243250;
+  --ink: #eef2fa;
+  --muted: #94a0b8;
+  --faint: #5f6b84;
   --err: #ff8a80;
   --ok: #34d399;
   --shadow: 0 10px 30px rgba(0, 0, 0, .35);
@@ -153,9 +153,13 @@ kbd { padding: .05rem .4rem; border: 1px solid var(--line2); border-bottom-width
 
 /* ================= home ================= */
 .home-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.75rem; }
-.hello { display: flex; align-items: baseline; gap: .75rem; }
-.hello b { font-size: 1.1rem; }
-.hello span { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* big clock, top left of home */
+.clockbox { display: flex; flex-direction: column; gap: .1rem; }
+.clock-time { display: flex; align-items: baseline; gap: .35rem; font-size: 2.7rem; font-weight: 850; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.clock-time small { font-size: 1.05rem; font-weight: 750; letter-spacing: 0; color: var(--accent); }
+.clock-time em { font-size: .95rem; font-style: normal; font-weight: 700; letter-spacing: 0; color: var(--muted); }
+.clock-sub { display: flex; align-items: baseline; gap: .55rem; color: var(--muted); font-size: .95rem; }
+.clock-sub b { color: var(--ink); font-weight: 700; }
 .home-chips { display: flex; align-items: center; gap: .5rem; min-width: 0; }
 .chip-btn, .pill { display: inline-flex; align-items: center; gap: .5rem; padding: .4rem .9rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: .86rem; white-space: nowrap; }
 .chip-btn:hover { border-color: var(--line2); color: var(--ink); }
@@ -401,6 +405,29 @@ dialog::backdrop { background: rgba(6, 14, 30, .55); }
 .plain .center { margin: auto; padding: 2rem; text-align: center; }
 
 
+
+/* ================= dark dashboard polish ================= */
+:root[data-theme="dark"] .view-home {
+  background:
+    radial-gradient(60rem 26rem at 50% -6rem, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
+    radial-gradient(40rem 30rem at 100% 100%, rgba(59, 130, 255, .07), transparent 70%),
+    var(--bg);
+}
+:root[data-theme="dark"] .side { background: #080f1d; }
+:root[data-theme="dark"] .logo-badge.big { box-shadow: 0 0 0 1px var(--line), 0 0 60px color-mix(in srgb, var(--accent) 30%, transparent); }
+:root[data-theme="dark"] .wordmark { background: linear-gradient(180deg, #fff 30%, #c9d3e6); -webkit-background-clip: text; background-clip: text; color: transparent; }
+:root[data-theme="dark"] .omni.big { background: rgba(12, 20, 36, .9); border-color: var(--line2); box-shadow: 0 14px 40px rgba(0, 0, 0, .45); }
+:root[data-theme="dark"] .omni.big:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--soft), 0 14px 40px rgba(0, 0, 0, .45); }
+:root[data-theme="dark"] .tile,
+:root[data-theme="dark"] .widgets .card,
+:root[data-theme="dark"] .recent-list a { background: linear-gradient(180deg, #0f1829, #0b1321); border-color: var(--line); }
+.tile, .widgets .card { transition: transform .18s, border-color .18s, box-shadow .18s; }
+.tile:hover { transform: translateY(-3px); }
+.widgets .card:hover { transform: translateY(-3px); box-shadow: 0 16px 40px rgba(0, 0, 0, .18); }
+:root[data-theme="dark"] .widgets .card:hover { box-shadow: 0 16px 40px rgba(0, 0, 0, .5); border-color: var(--line2); }
+:root[data-theme="dark"] .chip-btn, :root[data-theme="dark"] .pill { background: rgba(12, 20, 36, .8); }
+:root[data-theme="dark"] .mini-ask { background: var(--field); }
+
 /* ================= P button and the locked Pokémon page ================= */
 .p-btn {
   position: fixed; left: calc(var(--side) + .8rem); bottom: .8rem; z-index: 15; display: none; place-items: center;
@@ -452,7 +479,10 @@ body[data-view="home"] .p-btn.show { opacity: 1; pointer-events: auto; transform
   .chat { position: fixed; inset: 0; width: 100%; border-left: 0; }
   .view-home, .view-games, .view-settings { padding: 1rem; }
   .widgets { grid-template-columns: 1fr; }
-  .keys, #fullscreen, #forward, .engine, .pill, .hello span { display: none; }
+  .keys, #fullscreen, #forward, .engine, .pill, .clock-sub span { display: none; }
+  .clock-time { font-size: 2rem; }
   .ai-suggest { grid-template-columns: 1fr; }
   .set-grid { grid-template-columns: 1fr; }
 }
+.name-row { flex-wrap: nowrap; }
+.name-row .field { flex: 1; width: auto; min-width: 0; }

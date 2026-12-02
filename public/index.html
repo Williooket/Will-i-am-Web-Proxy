@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Will i am proxy</title>
   <meta name="description" content="A fast web proxy with games, AI and chat, running in your browser.">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#060b16">
   <link id="favicon" rel="icon" href="/logo.png">
   <link rel="apple-touch-icon" href="/logo.png">
   <script>
     try {
       var s = function (k) { return JSON.parse(localStorage.getItem("wiap:" + k)); };
-      if (s("mode") === "dark") document.documentElement.dataset.theme = "dark";
+      if (s("mode") !== "light") document.documentElement.dataset.theme = "dark";
+      if (typeof s("name") === "string" && s("name").trim()) document.title = s("name").trim();
       if (/^#[0-9a-f]{6}$/i.test(s("accent"))) document.documentElement.style.setProperty("--accent", s("accent"));
       if (s("sideHidden") === true) document.documentElement.classList.add("side-hidden");
     } catch (e) {}
@@ -81,7 +82,10 @@
     <!-- HOME -->
     <section class="view view-home" id="view-home" aria-label="Home">
       <header class="home-bar">
-        <div class="hello"><b id="greet">Hello</b><span id="clock">--:--</span></div>
+        <div class="clockbox" aria-live="off">
+          <div class="clock-time"><span id="clockHM">--:--</span><small id="clockS"></small><em id="clockAP"></em></div>
+          <div class="clock-sub"><b id="greet">Hello</b><span id="clockDate"></span></div>
+        </div>
         <div class="home-chips">
           <button type="button" class="chip-btn" id="homeOnline"><i class="live"></i><span>Chat</span></button>
           <div class="pill" id="pill" data-state="wait" title="Connection"><i></i><span id="pillText">Starting up…</span></div>
@@ -237,6 +241,11 @@
           </div>
           <div class="swatches" id="swatches"></div>
           <label class="custom">Custom colour <input type="color" id="accent"></label>
+          <h3>Clock</h3>
+          <div class="seg" id="clockSeg" role="radiogroup" aria-label="Clock format">
+            <button type="button" role="radio" data-v="24">24-hour</button>
+            <button type="button" role="radio" data-v="12">12-hour</button>
+          </div>
           <h3>Search engine</h3>
           <div class="seg four" id="searchSeg" role="radiogroup" aria-label="Search engine">
             <button type="button" role="radio" data-v="google">Google</button>
@@ -247,6 +256,16 @@
         </article>
 
 
+
+        <article class="card set">
+          <h2>Proxy name</h2>
+          <p class="hint">Give the proxy your own name. It shows in the sidebar, on the home page and on the browser tab.</p>
+          <form class="row name-row" id="nameSetForm" autocomplete="off">
+            <input id="proxyName" class="field" type="text" maxlength="30" placeholder="Will i am proxy" aria-label="Proxy name">
+            <button type="submit" class="btn small">Save</button>
+          </form>
+          <button type="button" class="linkbtn" id="proxyNameReset">Use the original name</button>
+        </article>
 
         <article class="card set">
           <h2>Chat</h2>
