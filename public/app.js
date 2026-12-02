@@ -147,7 +147,7 @@ function setStatus(state, text) {
 }
 
 /* ================= proxy engines ================= */
-const engine = { current: null, ready: null, available: null, sj: null, uvConn: null, keepalive: null };
+const engine = { current: null, ready: null, available: null, sj: null, uvConn: null, keepalive: null, boot: null, stale: false };
 
 async function getAvailable() {
   if (!engine.available) {
@@ -219,9 +219,20 @@ async function startScramjet() {
   engine.sj = new Controller(opts);
   if (typeof engine.sj.wait === "function") await withTimeout(engine.sj.wait(), 20000, "Scramjet didn't start in time");
   await sleep(150);
+  engine.boot = await pingSW();
   // Browsers put idle service workers to sleep; a small ping keeps Scramjet's routes alive.
   clearInterval(engine.keepalive);
-  engine.keepalive = setInterval(() => { try { navigator.serviceWorker.controller?.postMessage("keepalive"); } catch {} }, 15000);
+  engine.keepalive = setInterval(() => { if (!document.hidden) { try { navigator.serviceWorker.controller?.postMessage("keepalive"); } catch {} } }, 15000);
+}
+function pingSW(ms = 2500) {
+  const c = navigator.serviceWorker && navigator.serviceWorker.controller;
+  if (!c) return Promise.resolve(null);
+  return new Promise((done) => {
+    const ch = new MessageChannel();
+    const timer = setTimeout(() => done(null), ms);
+    ch.port1.onmessage = (e) => { clearTimeout(timer); done(e.data); };
+    try { c.postMessage("wiap:ping", [ch.port2]); } catch { clearTimeout(timer); done(null); }
+  });
 }
 
 async function startUV() {
@@ -456,6 +467,7 @@ function loadInto(t, url, record) {
 async function navigate(input, t) {
   const url = toUrl(input);
   if (!url) return;
+  if (engine.stale) { saveTabs(); location.href = "/?q=" + encodeURIComponent(url); return; }
   if (!t) t = active && !active.url ? active : null;
   if (!t) { newTab(url); setView("browser"); return; }
   t.url = url;
@@ -494,32 +506,36 @@ function sync(t) {
   if (t === active) { if (document.activeElement !== $("address")) $("address").value = t.url; updateStar(); }
 }
 
-// Keep new windows and "open in new tab" links (like sign-in pop-ups) inside the proxy.
-function hookFrame(t) {
+// Keep new windows and "open in new tab" links (like sign-in pop-ups) inside the proxy,
+// and let the quick exit key work while a proxied page has focus.
+function hookWin(frame, ctx, openUrl) {
   let w;
-  try { w = t.frame.contentWindow; if (!w || w.__wiapHooked) return; w.__wiapHooked = true; } catch { return; }
+  try { w = frame.contentWindow; if (!w || w.__wiapHooked) return; w.__wiapHooked = true; } catch { return; }
+  try { w.addEventListener("keydown", quickExitKey, true); } catch {}
   try {
     w.document.addEventListener("click", (e) => {
       const a = e.target && e.target.closest && e.target.closest("a[target]");
       if (!a) return;
       const target = (a.getAttribute("target") || "").toLowerCase();
       if (!target || target === "_self" || target === "_parent" || target === "_top") return;
-      const real = realUrl(a.href, t);
+      const real = realUrl(a.href, ctx);
       if (!real) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      newTab(real, e.ctrlKey || e.metaKey);
+      openUrl(real, e.ctrlKey || e.metaKey);
     }, true);
   } catch {}
   try {
     const original = w.open;
     w.open = function (u) {
-      const real = u ? realUrl(String(u), t) : null;
+      const real = u ? realUrl(String(u), ctx) : null;
       if (!real) return original ? original.apply(this, arguments) : null;
-      const nt = newTab(real);
-      return nt.frame ? nt.frame.contentWindow : null;
+      return openUrl(real, false);
     };
   } catch {}
+}
+function hookFrame(t) {
+  hookWin(t.frame, t, (real, bg) => { const nt = newTab(real, bg); return nt.frame ? nt.frame.contentWindow : null; });
 }
 
 function onFrameLoad(t) {
@@ -539,7 +555,7 @@ function onFrameLoad(t) {
   renderTabs();
 }
 
-setInterval(() => { tabs.forEach(sync); renderTabs(); }, 1000);
+setInterval(() => { if (document.hidden) return; tabs.forEach(sync); renderTabs(); }, 1000);
 
 /* ================= history ================= */
 function addVisit(url, title) {
@@ -757,6 +773,7 @@ $("fullscreen").onclick = () => { if (active && active.frame) active.frame.reque
 $("homeOnline").onclick = () => window.WIAP.toggleChat && window.WIAP.toggleChat(true);
 
 document.addEventListener("keydown", (e) => {
+  if (pk.open) return; // the Pokémon page only closes with its Back button
   if (e.altKey && !e.ctrlKey && !e.metaKey) {
     const k = e.key.toLowerCase();
     if (k === "t") { e.preventDefault(); newTab(); setView("browser"); $("address").focus(); }
@@ -783,7 +800,7 @@ function tick() {
   $("clock").textContent = d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }) + " · " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 tick();
-setInterval(tick, 10_000);
+setInterval(() => { if (!document.hidden) tick(); }, 10_000);
 
 /* ================= picture viewers ================= */
 function openViewer(id, focusId) { $(id).hidden = false; $(focusId).focus(); }
@@ -793,6 +810,163 @@ $("secretBack").onclick = () => { closeViewers(); $("heroLogo").focus(); };
 $("viewerBack").onclick = closeViewers;
 document.querySelectorAll(".viewer").forEach((v) => v.addEventListener("click", (e) => { if (e.target === v) closeViewers(); }));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeViewers(); });
+
+/* ================= quick exit key ================= */
+const exit = {
+  on: store.get("exitOn", true) !== false,
+  key: typeof store.get("exitKey", "`") === "string" ? store.get("exitKey", "`") : "`",
+  url: pick(store.get("exitUrl", "https://www.google.com/"), isHttp, "https://www.google.com/"),
+  listening: false,
+};
+function keyLabel(k) { return k === " " ? "Space" : k.length === 1 ? k.toUpperCase() : k; }
+function quickExitKey(e) {
+  if (!exit.on || exit.listening || e.repeat) return;
+  if (e.key.toLowerCase() !== exit.key.toLowerCase() || e.ctrlKey || e.altKey || e.metaKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+  // replace() so pressing Back doesn't come straight back to the proxy
+  try { window.top.location.replace(exit.url); } catch { location.replace(exit.url); }
+}
+document.addEventListener("keydown", quickExitKey, true);
+function paintExit() {
+  paintSeg("exitSeg", exit.on ? "on" : "off");
+  $("exitKey").textContent = exit.listening ? "Press a key…" : keyLabel(exit.key);
+  $("exitUrl").value = exit.url;
+}
+seg("exitSeg", exit.on ? "on" : "off", (v) => { exit.on = v === "on"; store.set("exitOn", exit.on); });
+$("exitKey").onclick = () => {
+  exit.listening = true;
+  paintExit();
+  const grab = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    document.removeEventListener("keydown", grab, true);
+    exit.listening = false;
+    if (e.key !== "Escape" && !["Shift", "Control", "Alt", "Meta", "Tab", "Enter"].includes(e.key)) {
+      exit.key = e.key;
+      store.set("exitKey", exit.key);
+      toast("Quick exit key is now " + keyLabel(exit.key));
+    }
+    paintExit();
+  };
+  document.addEventListener("keydown", grab, true);
+};
+$("exitUrl").addEventListener("change", () => {
+  const u = toUrl($("exitUrl").value);
+  if (u && isHttp(u) && !u.includes("?q=")) { exit.url = u; store.set("exitUrl", u); toast("Quick exit goes to " + hostOf(u)); }
+  paintExit();
+});
+
+/* ================= Pokémon page (the P button) ================= */
+// One big locked page: no tabs, no address bar, only "Back to menu" at the top.
+const PK_URL = "https://www.miniplay.com/pokemon-games";
+const pk = { open: false, frame: null, sj: null, url: PK_URL, tries: 0 };
+function pkGo(url) {
+  pk.url = url;
+  $("pkLoad").hidden = false;
+  if (engine.current === "scramjet") { if (!pk.sj) pk.sj = engine.sj.createFrame(pk.frame); pk.sj.go(url); }
+  else pk.frame.src = __uv$config.prefix + __uv$config.encodeUrl(url);
+  return pk.frame.contentWindow;
+}
+async function openPokemon() {
+  if (pk.open) return;
+  if (engine.stale) { saveTabs(); sessionStorage.setItem("wiap:pk", "1"); location.reload(); return; }
+  pk.open = true;
+  sessionStorage.setItem("wiap:pk", "1");
+  closeViewers();
+  if (window.WIAP.toggleChat) window.WIAP.toggleChat(false);
+  $("pk").hidden = false;
+  $("pkLoad").hidden = false;
+  $("pkBack").focus();
+  try { await ensureReady(); }
+  catch (e) { toast("Couldn't start the proxy: " + e.message); closePokemon(); return; }
+  if (!pk.open) return;
+  const f = document.createElement("iframe");
+  f.title = "Pokémon games";
+  f.setAttribute("allow", "fullscreen; autoplay; gamepad; clipboard-read; clipboard-write");
+  f.addEventListener("load", () => {
+    if (!pk.open) return;
+    try {
+      if (f.contentDocument && f.contentDocument.querySelector('meta[name="wiap-404"]') && pk.tries < 3) {
+        pk.tries++;
+        setTimeout(() => pk.open && pkGo(pk.url), 500 * pk.tries);
+        return;
+      }
+    } catch {}
+    $("pkLoad").hidden = true;
+    // Links and pop-ups that would open a new tab load right here instead.
+    hookWin(f, pk, (real) => pkGo(real));
+  });
+  $("pkFrame").replaceChildren(f);
+  pk.frame = f;
+  pk.sj = null;
+  pk.tries = 0;
+  pkGo(PK_URL);
+}
+function closePokemon() {
+  pk.open = false;
+  sessionStorage.removeItem("wiap:pk");
+  $("pkFrame").replaceChildren(); // removing the page also stops its sound
+  pk.frame = null;
+  pk.sj = null;
+  $("pk").hidden = true;
+  setView("home");
+  $("pBtn").focus();
+}
+$("pBtn").onclick = openPokemon;
+// The P only shows up once you scroll down the home page.
+function paintP() { $("pBtn").classList.toggle("show", $("view-home").scrollTop > 120); }
+$("view-home").addEventListener("scroll", paintP, { passive: true });
+paintP();
+$("pkBack").onclick = closePokemon;
+
+/* ================= waking up after sleep ================= */
+// When a Chromebook sleeps, the browser freezes the page and may stop the service worker
+// and drop the proxy's connection. When it wakes, check both and repair what broke.
+let waking = null, lastBeat = Date.now(), hiddenAt = 0;
+function anyPageOpen() { return pk.open || tabs.some((t) => t.url && t.loaded); }
+function recover() {
+  window.dispatchEvent(new Event("wiap:wake"));
+  if (waking || !engine.current || engine.stale) return;
+  waking = (async () => {
+    try { await engine.ready; } catch { return; }
+    setStatus("wait", "Waking up…");
+    if (engine.current === "scramjet") {
+      const boot = await pingSW();
+      if (!boot || boot !== engine.boot) {
+        // The service worker was restarted while asleep. A fresh start is the only clean fix.
+        engine.stale = true;
+        if (anyPageOpen()) { saveTabs(); sessionStorage.setItem("wiap:woke", "1"); location.reload(); }
+        else setStatus("ok", "Ready (reconnects on your next page)");
+        return;
+      }
+      if (engine.sj && typeof engine.sj.setTransport === "function") await engine.sj.setTransport(await makeScramjetTransport(settings.transport));
+    } else {
+      await setUVTransport();
+    }
+    setStatus("ok", `Connected with ${ENGINE_NAMES[engine.current]} + ${TRANSPORT_NAMES[settings.transport]}`);
+  })().catch((e) => {
+    console.warn("[wiap] wake", e);
+    engine.stale = true;
+    if (anyPageOpen()) { saveTabs(); location.reload(); }
+  }).finally(() => { waking = null; });
+}
+// Timers stop while the device sleeps, so a big gap between beats means it just woke up.
+setInterval(() => {
+  const now = Date.now();
+  if (!document.hidden && now - lastBeat > 20000) recover();
+  lastBeat = now;
+}, 5000);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  lastBeat = Date.now();
+  if (hiddenAt && Date.now() - hiddenAt > 120000) recover();
+  hiddenAt = 0;
+  tick();
+});
+document.addEventListener("resume", recover); // Chrome's "page was frozen" event
+window.addEventListener("online", recover);
+window.addEventListener("pageshow", (e) => { if (e.persisted) recover(); });
 
 /* ================= shared API for chat.js, ai.js, games.js ================= */
 window.WIAP = {
@@ -805,6 +979,7 @@ window.WIAP = {
 applyTheme();
 paintEngine();
 setSearch(settings.search);
+paintExit();
 renderShortcuts();
 renderVisits();
 setStatus("wait", "Starting up…");
@@ -825,6 +1000,8 @@ setStatus("wait", "Starting up…");
     newTab();
     setView("home");
   }
-  if (q) navigate(q);
+  if (q) { try { history.replaceState(null, "", "/"); } catch {} navigate(q); }
+  if (sessionStorage.getItem("wiap:pk")) openPokemon();
+  if (sessionStorage.getItem("wiap:woke")) { sessionStorage.removeItem("wiap:woke"); toast("Reconnected after sleep"); }
 })();
 getAvailable().then(() => { paintEngine(); ensureReady().catch(() => {}); });

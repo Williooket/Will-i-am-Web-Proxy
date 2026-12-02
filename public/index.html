@@ -262,6 +262,17 @@
         </article>
 
         <article class="card set">
+          <h2>Quick exit key</h2>
+          <p class="hint">Press this key anywhere, even inside a website or game, to leave the proxy straight away and go to the site below.</p>
+          <div class="seg small" id="exitSeg" role="radiogroup" aria-label="Quick exit key">
+            <button type="button" role="radio" data-v="on">On</button>
+            <button type="button" role="radio" data-v="off">Off</button>
+          </div>
+          <div class="row between"><span class="hint flat">Key</span><button type="button" class="chipbtn keycap" id="exitKey">`</button></div>
+          <label class="lbl">Go to <input id="exitUrl" class="field" type="text" spellcheck="false" placeholder="https://www.google.com/"></label>
+        </article>
+
+        <article class="card set">
           <h2>Blank tab mode</h2>
           <p class="hint">Opens the proxy inside a new about:blank tab, so the address bar shows about:blank instead of this site's address. Allow pop-ups if nothing happens.</p>
           <button type="button" id="cloak" class="btn small"><svg class="ic"><use href="#i-blank"/></svg>Open in a blank tab</button>
@@ -314,6 +325,17 @@
     </form>
     <input type="file" id="chatFile" accept="image/*" hidden>
   </aside>
+
+  <!-- ============ P button and the locked Pokémon page ============ -->
+  <button type="button" class="p-btn" id="pBtn" title="Pokémon games" aria-label="Open Pokémon games">P</button>
+  <div class="pk" id="pk" hidden>
+    <div class="pk-bar">
+      <button type="button" class="btn small pk-back" id="pkBack"><svg class="ic"><use href="#i-back"/></svg>Back to menu</button>
+      <span class="pk-title">Pokémon games</span>
+      <i class="pk-load" id="pkLoad" hidden></i>
+    </div>
+    <div class="pk-frame" id="pkFrame"></div>
+  </div>
 
   <datalist id="hist"></datalist>
   <div id="toast" class="toast" role="status" hidden></div>

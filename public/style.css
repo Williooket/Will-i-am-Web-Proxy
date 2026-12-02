@@ -400,6 +400,30 @@ dialog::backdrop { background: rgba(6, 14, 30, .55); }
 .plain { display: flex; overflow: auto; }
 .plain .center { margin: auto; padding: 2rem; text-align: center; }
 
+
+/* ================= P button and the locked Pokémon page ================= */
+.p-btn {
+  position: fixed; left: calc(var(--side) + .8rem); bottom: .8rem; z-index: 15; display: none; place-items: center;
+  width: 1.7rem; height: 1.7rem; padding: 0; border: 0; border-radius: 50%;
+  background: var(--accent); color: var(--accent-ink); font-weight: 900; font-size: .8rem; line-height: 1;
+  opacity: 0; pointer-events: none; transform: translateY(6px); transition: opacity .2s, transform .2s;
+}
+.p-btn:hover { filter: brightness(1.08); }
+/* Only on Home, and only once you've scrolled down */
+body[data-view="home"] .p-btn { display: grid; }
+body[data-view="home"] .p-btn.show { opacity: 1; pointer-events: auto; transform: none; }
+.pk { position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column; background: var(--bg); }
+.pk[hidden] { display: none; }
+.pk-bar { display: flex; align-items: center; gap: .9rem; flex: none; height: 3.4rem; padding: 0 .7rem; background: var(--surface); border-bottom: 1px solid var(--line); }
+.pk-back .ic { width: 1.1rem; height: 1.1rem; }
+.pk-title { font-weight: 800; color: var(--ink); }
+.pk-load { width: 1.1rem; height: 1.1rem; border: 2.5px solid var(--line2); border-top-color: var(--accent); border-radius: 50%; animation: pkspin .8s linear infinite; }
+.pk-load[hidden] { display: none; }
+@keyframes pkspin { to { transform: rotate(360deg); } }
+.pk-frame { position: relative; flex: 1; min-height: 0; background: #fff; }
+.pk-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.keycap { min-width: 3.2rem; font-family: ui-monospace, monospace; font-weight: 800; }
+
 /* ================= responsive ================= */
 @media (max-width: 1150px) { .widgets { grid-template-columns: repeat(2, minmax(0, 1fr)); } .w-chat { grid-column: 1 / -1; } }
 @media (max-width: 960px) {
@@ -422,6 +446,7 @@ dialog::backdrop { background: rgba(6, 14, 30, .55); }
   .nav-item { width: auto; padding: .6rem; }
   .status-card { margin: 0; width: auto; padding: .6rem; border: 0; background: none; }
   .side-show { top: auto; bottom: .8rem; }
+  .p-btn { left: auto; right: .8rem; bottom: 4.6rem; }
   :root.side-hidden .home-bar, :root.side-hidden .page-head, :root.side-hidden .ai-head { padding-left: 0; }
   :root.side-hidden .tabs { padding-left: .7rem; }
   .chat { position: fixed; inset: 0; width: 100%; border-left: 0; }

@@ -16,6 +16,9 @@
 - **Live chat** with pictures, screenshots and camera photos, plus moderation tools
 - **Clean design** with light and dark mode, tabs, shortcuts and history
 - **Blank tab mode** (in Settings) that opens the proxy inside an about:blank tab, so the address bar shows about:blank instead of the site's address
+- **Quick exit key** (in Settings, ` by default) that leaves the proxy instantly and opens a site you choose
+- **P button** on the home page that opens Pokémon games as one full-screen page, with a Back to menu button
+- **Sleep-proof**: after a Chromebook or laptop wakes up, the proxy and chat reconnect by themselves
 
 ---
 

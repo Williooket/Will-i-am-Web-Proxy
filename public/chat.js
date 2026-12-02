@@ -162,7 +162,10 @@
   /* ---------- connection ---------- */
   async function poll() {
     try {
-      const r = await fetch("/chat/poll?after=" + lastId + "&uid=" + uid, { cache: "no-store" });
+      // A request that hangs after sleep would freeze the safety poll forever, so give up after 8 s.
+      const ctl = new AbortController();
+      const stop = setTimeout(() => ctl.abort(), 8000);
+      const r = await fetch("/chat/poll?after=" + lastId + "&uid=" + uid, { cache: "no-store", signal: ctl.signal }).finally(() => clearTimeout(stop));
       const j = await r.json();
       j.messages.forEach((m) => add(m, firstLoad));
       firstLoad = false;
@@ -177,19 +180,35 @@
   function schedulePoll() {
     clearTimeout(pollTimer);
     // With a healthy live connection a slow safety poll is enough; otherwise poll fast.
-    pollTimer = setTimeout(async () => { await poll(); schedulePoll(); }, wsAlive ? 3000 : 1500);
+    // In a background tab, check rarely so a sleeping Chromebook isn't woken up for nothing.
+    pollTimer = setTimeout(async () => { await poll(); schedulePoll(); }, document.hidden ? 10000 : wsAlive ? 3000 : 1500);
   }
+  let reconnectTimer = null, killSock = null;
   function connectWS() {
-    try { ws = new WebSocket((location.protocol === "https:" ? "wss" : "ws") + "://" + location.host + "/chat/ws?uid=" + uid); }
-    catch { ws = null; return; }
-    let lastBeat = Date.now();
+    clearTimeout(reconnectTimer);
+    if (ws) return;
+    let sock;
+    try { sock = new WebSocket((location.protocol === "https:" ? "wss" : "ws") + "://" + location.host + "/chat/ws?uid=" + uid); }
+    catch { reconnectTimer = setTimeout(connectWS, 4000); return; }
+    ws = sock;
+    let lastBeat = Date.now(), dead = false;
     const beat = setInterval(() => {
-      if (!ws || ws.readyState !== 1) return;
-      try { ws.send("here"); } catch {}
-      if (Date.now() - lastBeat > 25_000) { try { ws.close(); } catch {} }
+      if (sock.readyState !== 1) return;
+      try { sock.send("here"); } catch {}
+      if (Date.now() - lastBeat > 25_000) drop();
     }, 8000);
-    ws.onopen = () => { wsAlive = true; setLive(true); };
-    ws.onmessage = (e) => {
+    // Forget this socket right away (don't wait for a slow close on a dead connection).
+    function drop() {
+      if (dead) return;
+      dead = true;
+      clearInterval(beat);
+      sock.onopen = sock.onmessage = sock.onclose = null;
+      try { sock.close(); } catch {}
+      if (ws === sock) { ws = null; wsAlive = false; }
+    }
+    killSock = drop;
+    sock.onopen = () => { lastBeat = Date.now(); wsAlive = true; setLive(true); };
+    sock.onmessage = (e) => {
       lastBeat = Date.now();
       let msg;
       try { msg = JSON.parse(e.data); } catch { return; }
@@ -199,14 +218,16 @@
       else if (event === "clear") resetLog();
       else if (event === "online" || event === "hello") setOnline(data.count ?? data.online);
     };
-    ws.onclose = () => {
-      clearInterval(beat);
-      wsAlive = false;
-      ws = null;
-      setTimeout(connectWS, 4000);
-    };
-    ws.onerror = () => {};
+    sock.onclose = () => { drop(); reconnectTimer = setTimeout(connectWS, 4000); };
+    sock.onerror = () => {};
   }
+  // After sleep the old connection is usually dead without knowing it: start a new one now.
+  window.addEventListener("wiap:wake", () => {
+    if (killSock) killSock();
+    connectWS();
+    poll();
+    schedulePoll();
+  });
 
   /* ---------- sending ---------- */
   async function send(e) {
