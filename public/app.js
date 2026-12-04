@@ -116,6 +116,8 @@ function applyTheme() {
 /* ================= views ================= */
 let view = "home";
 function setView(v) {
+  // The Games button opens DuckMath as a locked full-screen page, like the P and N buttons.
+  if (v === "games") { openLocked("g"); return; }
   view = v;
   document.body.dataset.view = v;
   document.querySelectorAll(".nav-item[data-go]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.go === v)));
@@ -884,6 +886,7 @@ $("exitUrl").addEventListener("change", () => {
 const LOCKED = {
   p: { url: "https://classicgamezone.com/game-series/pok%C3%A9mon-games", title: "Pokémon games", btn: "pBtn" },
   n: { url: "https://neal.fun/", title: "Neal.fun", btn: "nBtn" },
+  g: { url: "https://duckmath.org/", title: "Games", btn: "navGames" },
 };
 const pk = { open: false, which: null, frame: null, sj: null, url: null, tries: 0 };
 function pkGo(url) {

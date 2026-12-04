@@ -11,7 +11,7 @@
 ## What's inside
 
 - **Browser** built on Scramjet 2, with tabs that go to sleep in the background to save memory
-- **Games** library that opens games from their official sites
+- **Games** button that opens DuckMath as one full-screen page, with a Back to menu button
 - **Verity AI** that talks to Claude, ChatGPT or Gemini using your own API keys
 - **Dark dashboard** with a big live clock (24 or 12-hour), plus light mode, tabs, shortcuts and history
 - **Your own name** for the proxy (in Settings), shown in the sidebar, home page and browser tab
