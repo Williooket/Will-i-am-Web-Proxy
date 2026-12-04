@@ -292,12 +292,15 @@
   </div>
 
 
-  <!-- ============ P button and the locked Pokémon page ============ -->
-  <button type="button" class="p-btn" id="pBtn" title="Pokémon games" aria-label="Open Pokémon games">P</button>
+  <!-- ============ P and N buttons, and the locked full-screen page ============ -->
+  <div class="lock-btns" id="lockBtns">
+    <button type="button" class="p-btn" id="pBtn" title="Pokémon games" aria-label="Open Pokémon games">P</button>
+    <button type="button" class="p-btn" id="nBtn" title="Neal.fun" aria-label="Open Neal.fun">N</button>
+  </div>
   <div class="pk" id="pk" hidden>
     <div class="pk-bar">
       <button type="button" class="btn small pk-back" id="pkBack"><svg class="ic"><use href="#i-back"/></svg>Back to menu</button>
-      <span class="pk-title">Pokémon games</span>
+      <span class="pk-title" id="pkTitle">Pokémon games</span>
       <i class="pk-load" id="pkLoad" hidden></i>
     </div>
     <div class="pk-frame" id="pkFrame"></div>

@@ -879,10 +879,13 @@ $("exitUrl").addEventListener("change", () => {
   paintExit();
 });
 
-/* ================= Pokémon page (the P button) ================= */
+/* ================= locked pages (the P and N buttons) ================= */
 // One big locked page: no tabs, no address bar, only "Back to menu" at the top.
-const PK_URL = "https://www.miniplay.com/pokemon-games";
-const pk = { open: false, frame: null, sj: null, url: PK_URL, tries: 0 };
+const LOCKED = {
+  p: { url: "https://classicgamezone.com/game-series/pok%C3%A9mon-games", title: "Pokémon games", btn: "pBtn" },
+  n: { url: "https://neal.fun/", title: "Neal.fun", btn: "nBtn" },
+};
+const pk = { open: false, which: null, frame: null, sj: null, url: null, tries: 0 };
 function pkGo(url) {
   pk.url = url;
   $("pkLoad").hidden = false;
@@ -890,27 +893,30 @@ function pkGo(url) {
   pk.sj.go(url);
   return pk.frame.contentWindow;
 }
-async function openPokemon() {
-  if (pk.open) return;
-  if (engine.stale) { saveTabs(); sessionStorage.setItem("wiap:pk", "1"); location.reload(); return; }
+async function openLocked(which) {
+  const page = LOCKED[which];
+  if (!page || pk.open) return;
+  if (engine.stale) { saveTabs(); sessionStorage.setItem("wiap:pk", which); location.reload(); return; }
   pk.open = true;
-  sessionStorage.setItem("wiap:pk", "1");
+  pk.which = which;
+  sessionStorage.setItem("wiap:pk", which);
   closeViewers();
+  $("pkTitle").textContent = page.title;
   $("pk").hidden = false;
   $("pkLoad").hidden = false;
   $("pkBack").focus();
   try { await ensureReady(); }
-  catch (e) { toast("Couldn't start the proxy: " + e.message); closePokemon(); return; }
+  catch (e) { toast("Couldn't start the proxy: " + e.message); closeLocked(); return; }
   if (!pk.open) return;
   const f = document.createElement("iframe");
-  f.title = "Pokémon games";
+  f.title = page.title;
   f.setAttribute("allow", "fullscreen; autoplay; gamepad; clipboard-read; clipboard-write");
   f.addEventListener("load", () => {
-    if (!pk.open) return;
+    if (!pk.open || pk.frame !== f) return;
     try {
       if (f.contentDocument && f.contentDocument.querySelector('meta[name="wiap-404"]') && pk.tries < 3) {
         pk.tries++;
-        setTimeout(() => pk.open && pkGo(pk.url), 500 * pk.tries);
+        setTimeout(() => pk.open && pk.frame === f && pkGo(pk.url), 500 * pk.tries);
         return;
       }
     } catch {}
@@ -922,24 +928,27 @@ async function openPokemon() {
   pk.frame = f;
   pk.sj = null;
   pk.tries = 0;
-  pkGo(PK_URL);
+  pkGo(page.url);
 }
-function closePokemon() {
+function closeLocked() {
+  const btn = pk.which && LOCKED[pk.which] ? LOCKED[pk.which].btn : "pBtn";
   pk.open = false;
+  pk.which = null;
   sessionStorage.removeItem("wiap:pk");
   $("pkFrame").replaceChildren(); // removing the page also stops its sound
   pk.frame = null;
   pk.sj = null;
   $("pk").hidden = true;
   setView("home");
-  $("pBtn").focus();
+  $(btn).focus();
 }
-$("pBtn").onclick = openPokemon;
-// The P only shows up once you scroll down the home page.
-function paintP() { $("pBtn").classList.toggle("show", $("view-home").scrollTop > 120); }
+$("pBtn").onclick = () => openLocked("p");
+$("nBtn").onclick = () => openLocked("n");
+$("pkBack").onclick = closeLocked;
+// The P and N only show up once you scroll down the home page.
+function paintP() { $("lockBtns").classList.toggle("show", $("view-home").scrollTop > 120); }
 $("view-home").addEventListener("scroll", paintP, { passive: true });
 paintP();
-$("pkBack").onclick = closePokemon;
 
 /* ================= waking up after sleep ================= */
 // When a Chromebook sleeps, Chrome may stop the service worker. When it wakes up, check once
@@ -1012,7 +1021,7 @@ setStatus("wait", "Starting up…");
     setView("home");
   }
   if (q) { try { history.replaceState(null, "", "/"); } catch {} navigate(q); }
-  if (sessionStorage.getItem("wiap:pk")) openPokemon();
+  if (LOCKED[sessionStorage.getItem("wiap:pk")]) openLocked(sessionStorage.getItem("wiap:pk"));
   if (sessionStorage.getItem("wiap:woke")) { sessionStorage.removeItem("wiap:woke"); toast("Reconnected after sleep"); }
 })();
 getAvailable().then(() => { paintEngine(); ensureReady().catch(() => {}); });

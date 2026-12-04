@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
 import fastifyCompress from "@fastify/compress";
-import { server as wisp } from "@mercuryworkshop/wisp-js/server";
+import * as wispServer from "@mercuryworkshop/wisp-js/server";
+const { server: wisp } = wispServer;
 import { createAI } from "./ai.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -42,6 +43,11 @@ const engines = {
   scramjet: !!(dirs.scramjet && dirs.controller && (dirs.sjLibcurl || dirs.sjEpoxy)),
   transports: { libcurl: !!dirs.sjLibcurl, epoxy: !!dirs.sjEpoxy },
 };
+
+// Wisp prints a line for every connection a website opens, which floods the terminal and
+// slows the server down. Only show warnings and errors.
+const wispLog = wispServer.logging;
+if (wispLog && typeof wispLog.set_level === "function") wispLog.set_level(wispLog.WARN ?? wispLog.ERROR ?? 2);
 
 Object.assign(wisp.options, {
   allow_udp_streams: false,
