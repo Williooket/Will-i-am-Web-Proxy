@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Will i am proxy</title>
-  <meta name="description" content="A fast web proxy with games, AI and chat, running in your browser.">
+  <meta name="description" content="A fast web proxy with games and AI, running in your browser.">
   <meta name="theme-color" content="#060b16">
   <link id="favicon" rel="icon" href="/logo.png">
   <link rel="apple-touch-icon" href="/logo.png">
@@ -19,7 +19,6 @@
   </script>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
-  <script src="/chat.js" defer></script>
   <script src="/ai.js" defer></script>
   <script src="/games.js" defer></script>
 </head>
@@ -65,7 +64,6 @@
       <button type="button" class="nav-item" data-go="browser"><svg class="ic"><use href="#i-globe"/></svg><span>Browser</span><em class="count" id="tabCount" hidden>0</em></button>
       <button type="button" class="nav-item" data-go="games"><svg class="ic"><use href="#i-pad"/></svg><span>Games</span></button>
       <button type="button" class="nav-item ai-item" data-go="ai"><svg class="ic"><use href="#i-spark"/></svg><span>Verity AI</span></button>
-      <button type="button" class="nav-item" id="railChat"><svg class="ic"><use href="#i-chat"/></svg><span>Chat</span><em class="count hot" id="chatBadge" hidden>0</em></button>
       <button type="button" class="nav-item" data-go="settings"><svg class="ic"><use href="#i-gear"/></svg><span>Settings</span></button>
     </div>
     <button type="button" class="status-card" id="statusCard" data-go="settings" title="Connection settings">
@@ -87,7 +85,6 @@
           <div class="clock-sub"><b id="greet">Hello</b><span id="clockDate"></span></div>
         </div>
         <div class="home-chips">
-          <button type="button" class="chip-btn" id="homeOnline"><i class="live"></i><span>Chat</span></button>
           <div class="pill" id="pill" data-state="wait" title="Connection"><i></i><span id="pillText">Starting up…</span></div>
         </div>
       </header>
@@ -98,7 +95,7 @@
         </button>
         <h1 class="wordmark" id="title">Will i am proxy</h1>
         <div class="stripes" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-        <p class="tagline">Browse anything. Play games. Ask Verity. Talk to everyone.</p>
+        <p class="tagline">Browse anything. Play games. Ask Verity.</p>
 
         <form id="homeForm" class="omni big" autocomplete="off">
           <svg class="ic omni-ic"><use href="#i-search"/></svg>
@@ -129,18 +126,13 @@
           <header><svg class="ic"><use href="#i-pad"/></svg><h2>Games</h2><button type="button" class="linkbtn inline" data-go="games">See all</button></header>
           <div class="mini-games" id="miniGames"></div>
         </article>
-        <article class="card w-chat">
-          <header><svg class="ic"><use href="#i-chat"/></svg><h2>Live chat</h2><span class="tag-sm" id="chatWidgetOnline">…</span></header>
-          <div class="mini-chat" id="miniChat"><p class="faint">No messages yet.</p></div>
-          <button type="button" class="btn small" id="openChatWidget">Open chat</button>
-        </article>
       </div>
 
       <div class="recent" id="recentBox" hidden>
         <h2>Jump back in</h2>
         <div class="recent-list" id="recent"></div>
       </div>
-      <p class="keys"><kbd>/</kbd> search <span class="sep"></span><kbd>Alt</kbd><kbd>S</kbd> sidebar <span class="sep"></span><kbd>Alt</kbd><kbd>T</kbd> new tab <span class="sep"></span><kbd>Alt</kbd><kbd>W</kbd> close tab <span class="sep"></span><kbd>Alt</kbd><kbd>C</kbd> chat <span class="sep"></span><kbd>Alt</kbd><kbd>A</kbd> Verity AI</p>
+      <p class="keys"><kbd>/</kbd> search <span class="sep"></span><kbd>Alt</kbd><kbd>S</kbd> sidebar <span class="sep"></span><kbd>Alt</kbd><kbd>T</kbd> new tab <span class="sep"></span><kbd>Alt</kbd><kbd>W</kbd> close tab <span class="sep"></span><kbd>Alt</kbd><kbd>A</kbd> Verity AI</p>
     </section>
 
     <!-- BROWSER -->
@@ -220,11 +212,7 @@
       <div class="set-grid">
         <article class="card set">
           <h2>Proxy engine</h2>
-          <p class="hint">Scramjet handles YouTube, games and modern sites best. Ultraviolet is the backup.</p>
-          <div class="seg" id="engineSeg" role="radiogroup" aria-label="Proxy engine">
-            <button type="button" role="radio" data-v="scramjet">Scramjet</button>
-            <button type="button" role="radio" data-v="uv">Ultraviolet</button>
-          </div>
+          <p class="hint">Will i am proxy runs on Scramjet. If a site is slow or won't load, try the other connection type.</p>
           <h3>Connection</h3>
           <div class="seg" id="transportSeg" role="radiogroup" aria-label="Connection type">
             <button type="button" role="radio" data-v="libcurl">libcurl</button>
@@ -267,18 +255,6 @@
           <button type="button" class="linkbtn" id="proxyNameReset">Use the original name</button>
         </article>
 
-        <article class="card set">
-          <h2>Chat</h2>
-          <div class="row between"><span class="hint flat">Your name</span><button type="button" class="chipbtn" id="chatNameBtn2">Change name</button></div>
-          <div class="seg small" id="blurSeg" role="radiogroup" aria-label="Pictures">
-            <button type="button" role="radio" data-v="on">Blur pictures</button>
-            <button type="button" role="radio" data-v="off">Show pictures</button>
-          </div>
-          <div class="row panic-row">
-            <label class="lbl grow">Moderator key <input id="modKey" class="field" type="password" autocomplete="off"></label>
-            <button type="button" class="chipbtn" id="modLogin">Log in</button>
-          </div>
-        </article>
 
         <article class="card set">
           <h2>Quick exit key</h2>
@@ -315,35 +291,6 @@
     </section>
   </div>
 
-  <!-- ============ chat drawer ============ -->
-  <aside class="chat" id="chat" aria-label="Public chat" hidden>
-    <header class="chat-head">
-      <div>
-        <h2>Public chat</h2>
-        <p class="chat-sub"><i class="live" id="chatLive"></i><span id="chatOnline">Connecting…</span></p>
-      </div>
-      <button type="button" class="chipbtn danger" id="chatClear" hidden>Clear chat</button>
-      <button type="button" class="ghost" id="chatClose" aria-label="Close chat"><svg class="ic"><use href="#i-close"/></svg></button>
-    </header>
-    <div class="chat-log" id="chatLog" aria-live="polite">
-      <p class="chat-empty" id="chatEmpty">No messages yet. Say hi!</p>
-    </div>
-    <div class="chat-preview" id="chatPreview" hidden>
-      <img id="chatPreviewImg" alt="Picture to send">
-      <button type="button" class="x" id="chatPreviewX" aria-label="Remove picture"><svg class="ic"><use href="#i-close"/></svg></button>
-    </div>
-    <div class="chat-as">Chatting as <button type="button" class="linkbtn inline" id="chatNameBtn">…</button></div>
-    <form class="chat-form" id="chatForm" autocomplete="off">
-      <div class="chat-tools">
-        <button type="button" class="ghost" id="chatImg" title="Send a picture" aria-label="Send a picture"><svg class="ic"><use href="#i-image"/></svg></button>
-        <button type="button" class="ghost" id="chatShot" title="Send a screenshot" aria-label="Send a screenshot"><svg class="ic"><use href="#i-shot"/></svg></button>
-        <button type="button" class="ghost" id="chatCam" title="Take a photo" aria-label="Take a photo"><svg class="ic"><use href="#i-cam"/></svg></button>
-      </div>
-      <input id="chatText" type="text" maxlength="500" placeholder="Message everyone" aria-label="Message">
-      <button type="submit" class="send" id="chatSend" aria-label="Send"><svg class="ic"><use href="#i-send"/></svg></button>
-    </form>
-    <input type="file" id="chatFile" accept="image/*" hidden>
-  </aside>
 
   <!-- ============ P button and the locked Pokémon page ============ -->
   <button type="button" class="p-btn" id="pBtn" title="Pokémon games" aria-label="Open Pokémon games">P</button>
@@ -363,31 +310,13 @@
     <img src="/secret.jpg" alt="Secret picture" onerror="this.style.display='none'">
     <button type="button" class="btn" id="secretBack">&larr; Back to menu</button>
   </div>
-  <div class="viewer" id="viewer" hidden>
-    <img id="viewerImg" alt="Picture from chat">
-    <button type="button" class="btn" id="viewerBack">&larr; Back</button>
-  </div>
 
-  <dialog id="camDlg">
-    <div class="sheet">
-      <div class="sheet-head"><h2>Take a photo</h2><button type="button" class="ghost" data-close aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
-      <video id="camVideo" playsinline muted></video>
-      <div class="actions"><button type="button" class="chipbtn" id="camFlip">Switch camera</button><button type="button" class="btn" id="camSnap">Take photo</button></div>
-    </div>
-  </dialog>
   <dialog id="addDlg">
     <form class="sheet" id="addForm">
       <div class="sheet-head"><h2 id="addTitle">Add shortcut</h2><button type="button" class="ghost" data-close aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
       <label class="lbl">Name <input id="addName" class="field" type="text" maxlength="30" required></label>
       <label class="lbl">Address <input id="addUrl" class="field" type="text" spellcheck="false" placeholder="example.com" required></label>
       <div class="actions"><button type="submit" class="btn" id="addSubmit">Add</button></div>
-    </form>
-  </dialog>
-  <dialog id="nameDlg">
-    <form class="sheet" id="nameForm">
-      <div class="sheet-head"><h2>Your chat name</h2><button type="button" class="ghost" data-close aria-label="Close"><svg class="ic"><use href="#i-close"/></svg></button></div>
-      <label class="lbl">Name <input id="nameInput" class="field" type="text" maxlength="24" required></label>
-      <div class="actions"><button type="submit" class="btn">Save name</button></div>
     </form>
   </dialog>
 </body>

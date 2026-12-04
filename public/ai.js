@@ -18,11 +18,11 @@
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let drops = [], splashes = [], raf = 0, W = 0, H = 0, dpr = 1;
   function resize() {
-    dpr = Math.min(1.5, window.devicePixelRatio || 1);
+    dpr = 1; // full-resolution rain looks the same but costs a lot more on Chromebooks
     W = canvas.clientWidth; H = canvas.clientHeight;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const n = Math.round(Math.min(140, W / (reduce ? 40 : 13)));
+    const n = Math.round(Math.min(75, W / (reduce ? 40 : 20)));
     drops = Array.from({ length: n }, () => newDrop(true));
   }
   function newDrop(anywhere) {
@@ -32,7 +32,11 @@
       w: 2.5 + z * 5.5, len: 26 + z * 70, v: (reduce ? 1.2 : 7) + z * (reduce ? 1 : 12), a: 0.25 + z * 0.65,
     };
   }
+  let odd = false;
   function frame() {
+    // Draw every other screen refresh (30 frames a second): smooth enough, half the work.
+    odd = !odd;
+    if (odd) { raf = requestAnimationFrame(frame); return; }
     ctx.clearRect(0, 0, W, H);
     ctx.lineCap = "round";
     for (const d of drops) {
@@ -42,7 +46,7 @@
       ctx.strokeStyle = `rgba(253, 224, 71, ${d.a})`;
       ctx.lineWidth = d.w;
       ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - d.len * 0.06, d.y + d.len); ctx.stroke();
-      d.y += d.v; d.x -= d.v * 0.06;
+      d.y += d.v * 2; d.x -= d.v * 0.12;
       if (d.y > H) {
         if (!reduce && d.w > 4.5 && splashes.length < 60) splashes.push({ x: d.x, y: H - 2, r: 2, a: d.a });
         Object.assign(d, newDrop(false));
@@ -53,7 +57,7 @@
       ctx.strokeStyle = `rgba(250, 204, 21, ${s.a})`;
       ctx.lineWidth = 2;
       ctx.beginPath(); ctx.ellipse(s.x, s.y, s.r, s.r * 0.3, 0, Math.PI, 2 * Math.PI); ctx.stroke();
-      s.r += 1.4; s.a -= 0.04;
+      s.r += 2.8; s.a -= 0.08;
       if (s.a <= 0) splashes.splice(i, 1);
     }
     raf = requestAnimationFrame(frame);

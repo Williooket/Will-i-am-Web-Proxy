@@ -11,7 +11,6 @@ const SEARCH = {
   duckduckgo: { name: "DuckDuckGo", url: "https://duckduckgo.com/?q=%s" },
   brave: { name: "Brave", url: "https://search.brave.com/search?q=%s" },
 };
-const ENGINE_NAMES = { scramjet: "Scramjet", uv: "Ultraviolet" };
 const TRANSPORT_NAMES = { libcurl: "libcurl", epoxy: "Epoxy" };
 const SWATCHES = ["#ff8a1f", "#3b82ff", "#22c55e", "#ec4899", "#8b5cf6", "#0ea5e9", "#facc15"];
 const DEFAULT_SHORTCUTS = [
@@ -42,7 +41,6 @@ const isHttp = (v) => typeof v === "string" && /^https?:\/\//i.test(v);
 const pick = (v, ok, d) => (ok(v) ? v : d);
 
 const settings = {
-  engine: pick(store.get("engine", "scramjet"), (v) => !!ENGINE_NAMES[v], "scramjet"),
   transport: pick(store.get("transport", "libcurl"), (v) => !!TRANSPORT_NAMES[v], "libcurl"),
   search: pick(store.get("search", store.get("engineSearch", "duckduckgo")), (v) => !!SEARCH[v], "duckduckgo"),
   accent: pick(store.get("accent", SWATCHES[0]), isHex, SWATCHES[0]),
@@ -146,17 +144,17 @@ function setStatus(state, text) {
   $("pill").title = text;
   $("connText").textContent = text;
   $("connDot").className = "dot" + (state === "ok" ? " ok" : state === "bad" ? " bad" : "");
-  $("engineName").textContent = ENGINE_NAMES[engine.current || settings.engine];
+  $("engineName").textContent = "Scramjet";
   $("connName").textContent = TRANSPORT_NAMES[settings.transport] + (state === "ok" ? " · connected" : state === "bad" ? " · offline" : " · connecting");
 }
 
 /* ================= proxy engines ================= */
-const engine = { current: null, ready: null, available: null, sj: null, uvConn: null, keepalive: null, boot: null, stale: false };
+const engine = { current: null, ready: null, available: null, sj: null, keepalive: null, boot: null, stale: false };
 
 async function getAvailable() {
   if (!engine.available) {
     try { engine.available = await (await fetch("/engines.json", { cache: "no-store" })).json(); }
-    catch { engine.available = { scramjet: true, uv: true, transports: { scramjet: { libcurl: true, epoxy: true }, uv: { libcurl: true, epoxy: true } } }; }
+    catch { engine.available = { scramjet: true, transports: { libcurl: true, epoxy: true } }; }
   }
   return engine.available;
 }
@@ -196,6 +194,19 @@ async function makeScramjetTransport(kind) {
   return t;
 }
 
+// Scramjet's debug extras (source maps for rewritten scripts and timing logs for every script)
+// cost a lot of CPU on slow Chromebooks and nobody using the proxy needs them. Only switch off
+// options this Scramjet version actually has.
+function tunedConfig(base) {
+  if (!base || typeof base !== "object") return base;
+  const cfg = { ...base };
+  if (base.flags && typeof base.flags === "object") {
+    cfg.flags = { ...base.flags };
+    for (const k of ["sourcemaps", "rewriterLogs", "scramitize"]) if (k in cfg.flags) cfg.flags[k] = false;
+  }
+  return cfg;
+}
+
 async function startScramjet() {
   await registerSW("/sw.js", "/");
   if (!navigator.serviceWorker.controller) {
@@ -216,7 +227,7 @@ async function startScramjet() {
   if (!self.$scramjetController || !self.$scramjetController.Controller) throw new Error("Scramjet's controller didn't load");
   const transport = await makeScramjetTransport(settings.transport);
   const { Controller } = self.$scramjetController;
-  const scramjetConfig = self.$scramjet && self.$scramjet.defaultConfig;
+  const scramjetConfig = tunedConfig(self.$scramjet && self.$scramjet.defaultConfig);
   const paths = { scramjetPath: "/scramjet/scramjet.js", wasmPath: "/scramjet/scramjet.wasm", injectPath: "/controller/controller.inject.js" };
   const opts = { serviceworker: navigator.serviceWorker.controller, transport, config: paths, ...paths };
   if (scramjetConfig) opts.scramjetConfig = scramjetConfig;
@@ -241,52 +252,29 @@ async function pingSW(ms = 2500) {
 // If the browser swaps in a new service worker (for example after an update), Scramjet is
 // still tied to the old one and every page would 404. Reload once to reconnect.
 if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("controllerchange", () => {
-  if (!engine.sj || engine.current !== "scramjet") return;
+  if (!engine.sj) return;
   engine.stale = true;
   if (anyPageOpen()) { saveTabs(); location.reload(); }
 });
-
-async function startUV() {
-  await loadScript("/uv/uv.bundle.js");
-  await loadScript("/uv-config.js");
-  await registerSW("/uv-sw.js", "/service/");
-  let mod;
-  try { mod = await import("/baremux/index.mjs"); } catch { await loadScript("/baremux/index.js"); mod = self.BareMux; }
-  if (!engine.uvConn) engine.uvConn = new mod.BareMuxConnection("/baremux/worker.js");
-  await setUVTransport();
-}
-async function setUVTransport() {
-  if (settings.transport === "epoxy") await engine.uvConn.setTransport("/epoxy/index.mjs", [{ wisp: wispUrl }]);
-  else await engine.uvConn.setTransport("/libcurl/index.mjs", [{ wisp: wispUrl, websocket: wispUrl }]);
-}
 
 function ensureReady() {
   if (engine.ready) return engine.ready;
   engine.ready = (async () => {
     const av = await getAvailable();
-    const order = settings.engine === "uv" ? ["uv", "scramjet"] : ["scramjet", "uv"];
-    let lastErr = null;
-    for (const name of order) {
-      if (!av[name]) continue;
-      if (av.transports && av.transports[name] && !av.transports[name][settings.transport]) {
-        const other = settings.transport === "libcurl" ? "epoxy" : "libcurl";
-        if (av.transports[name][other]) settings.transport = other;
-      }
-      engine.current = name;
-      setStatus("wait", `Starting ${ENGINE_NAMES[name]}…`);
-      try {
-        await (name === "scramjet" ? startScramjet() : startUV());
-        setStatus("ok", `Connected with ${ENGINE_NAMES[name]} + ${TRANSPORT_NAMES[settings.transport]}`);
-        if (name !== settings.engine && lastErr) toast(`${ENGINE_NAMES[settings.engine]} couldn't start (${lastErr.message}). Using ${ENGINE_NAMES[name]} for now.`);
-        paintEngine();
-        return name;
-      } catch (e) {
-        console.warn("[wiap]", name, e);
-        lastErr = e;
-      }
+    if (!av.scramjet) throw new Error("Scramjet isn't installed on the server (run npm install)");
+    const tr = av.transports || {};
+    if (tr[settings.transport] === false) {
+      const other = settings.transport === "libcurl" ? "epoxy" : "libcurl";
+      if (tr[other]) settings.transport = other;
     }
-    throw lastErr || new Error("no proxy engine is installed on the server");
+    engine.current = "scramjet";
+    setStatus("wait", "Starting Scramjet…");
+    await startScramjet();
+    setStatus("ok", `Connected with Scramjet + ${TRANSPORT_NAMES[settings.transport]}`);
+    paintEngine();
+    return "scramjet";
   })().catch((e) => {
+    console.warn("[wiap]", e);
     engine.ready = null;
     setStatus("bad", "Not connected: " + e.message);
     throw e;
@@ -300,34 +288,22 @@ async function switchTransport(v) {
   store.set("transport", v);
   paintEngine();
   try {
-    const name = await ensureReady();
+    await ensureReady();
     setStatus("wait", "Switching connection…");
-    if (name === "uv") await setUVTransport();
-    else if (engine.sj && typeof engine.sj.setTransport === "function") await engine.sj.setTransport(await makeScramjetTransport(v));
+    if (engine.sj && typeof engine.sj.setTransport === "function") await engine.sj.setTransport(await makeScramjetTransport(v));
     else { saveTabs(); location.reload(); return; }
-    setStatus("ok", `Connected with ${ENGINE_NAMES[name]} + ${TRANSPORT_NAMES[v]}`);
+    setStatus("ok", `Connected with Scramjet + ${TRANSPORT_NAMES[v]}`);
     toast("Switched to " + TRANSPORT_NAMES[v]);
     tabs.forEach((t) => { if (t.url && t.loaded) loadInto(t, t.url, false); });
   } catch (e) {
     toast("Couldn't switch: " + e.message);
   }
 }
-function switchEngine(v) {
-  if (!ENGINE_NAMES[v] || v === settings.engine) return;
-  settings.engine = v;
-  store.set("engine", v);
-  saveTabs();
-  toast("Switching to " + ENGINE_NAMES[v] + "…");
-  setTimeout(() => location.reload(), 400);
-}
 
 /* ---------- reading the real address out of a proxied one ---------- */
 function decodeProxied(href) {
   if (typeof href !== "string" || !href.startsWith(ORIGIN)) return null;
   const rest = href.slice(ORIGIN.length);
-  if (rest.startsWith("/service/") && self.__uv$config) {
-    try { return __uv$config.decodeUrl(rest.slice("/service/".length)); } catch { return null; }
-  }
   const m = rest.match(/(https?:\/\/.*|https?%3A.*)$/i);
   if (!m) return null;
   let u = m[1];
@@ -367,7 +343,7 @@ function frameFor(t) {
 }
 
 function newTab(url, background) {
-  const t = { id: ++seq, url: null, title: "", frame: null, sj: null, btn: null, loading: false, loaded: false, tries: 0 };
+  const t = { id: ++seq, url: null, title: "", frame: null, sj: null, btn: null, loading: false, loaded: false, tries: 0, bgSince: Date.now() };
   tabs.push(t);
   if (url) { t.url = url; t.title = hostOf(url); t.loading = true; frameFor(t); }
   if (!background || !active) select(t);
@@ -379,7 +355,11 @@ function newTab(url, background) {
 
 function select(t) {
   active = t;
-  tabs.forEach((x) => { if (x.frame) x.frame.hidden = !(x === t && x.url); });
+  t.bgSince = 0;
+  tabs.forEach((x) => {
+    if (x.frame) x.frame.hidden = !(x === t && x.url);
+    if (x !== t && !x.bgSince) x.bgSince = Date.now();
+  });
   if (t.url && !t.loaded && !t.loading) navigate(t.url, t);
   syncChrome();
   renderTabs();
@@ -427,6 +407,7 @@ function renderTabs() {
     if (span.textContent !== label) { span.textContent = label; t.btn.title = label; }
     t.btn.setAttribute("aria-selected", String(t === active));
     t.btn.classList.toggle("loading", t.loading);
+    t.btn.classList.toggle("asleep", !!(t.url && !t.frame && t !== active));
   });
   const open = tabs.filter((t) => t.url).length;
   $("tabCount").hidden = !open;
@@ -446,15 +427,6 @@ function showStatus(text, isError, retry) {
     b.textContent = "Try again";
     b.onclick = retry;
     row.appendChild(b);
-    const other = engine.current === "scramjet" ? "uv" : "scramjet";
-    if (engine.available && engine.available[other]) {
-      const sw = document.createElement("button");
-      sw.type = "button";
-      sw.className = "chipbtn";
-      sw.textContent = "Use " + ENGINE_NAMES[other];
-      sw.onclick = () => switchEngine(other);
-      row.appendChild(sw);
-    }
     s.appendChild(row);
   }
   s.hidden = false;
@@ -464,12 +436,8 @@ function loadInto(t, url, record) {
   const f = frameFor(t);
   t.loading = true;
   t.loaded = true;
-  if (engine.current === "scramjet") {
-    if (!t.sj) t.sj = engine.sj.createFrame(f);
-    t.sj.go(url);
-  } else {
-    f.src = __uv$config.prefix + __uv$config.encodeUrl(url);
-  }
+  if (!t.sj) t.sj = engine.sj.createFrame(f);
+  t.sj.go(url);
   if (record) addVisit(url, hostOf(url));
   if (t === active) { f.hidden = false; $("loadbar").hidden = false; }
   renderTabs();
@@ -555,7 +523,8 @@ function onFrameLoad(t) {
   try {
     if (t.frame.contentDocument && t.frame.contentDocument.querySelector('meta[name="wiap-404"]') && t.tries < 3) {
       t.tries++;
-      setTimeout(() => loadInto(t, t.url, false), 500 * t.tries);
+      const f = t.frame;
+      setTimeout(() => { if (t.frame === f && t.url) loadInto(t, t.url, false); }, 500 * t.tries); // skip if the tab went to sleep or closed
       return;
     }
   } catch {}
@@ -567,6 +536,27 @@ function onFrameLoad(t) {
 }
 
 setInterval(() => { if (document.hidden) return; tabs.forEach(sync); renderTabs(); }, 1000);
+
+/* ---------- sleeping tabs ---------- */
+// Every open page keeps using memory and CPU, even when you can't see it. On a Chromebook
+// that adds up fast, so tabs left in the background go to sleep and reload when you click them.
+const SLEEP_AFTER = 5 * 60 * 1000, MAX_AWAKE = 3;
+function sleepTab(t) {
+  if (!t.frame || t === active) return;
+  t.frame.remove(); // frees the page's memory and stops its sound
+  t.frame = null;
+  t.sj = null;
+  t.loaded = false;
+  t.loading = false;
+}
+setInterval(() => {
+  const now = Date.now();
+  const awake = tabs.filter((t) => t !== active && t.frame);
+  awake.forEach((t) => { if (t.bgSince && now - t.bgSince > SLEEP_AFTER) sleepTab(t); });
+  // Never keep more than a few background pages running at once.
+  tabs.filter((t) => t !== active && t.frame).sort((a, b) => b.bgSince - a.bgSince).slice(MAX_AWAKE).forEach(sleepTab);
+  renderTabs();
+}, 30000);
 
 /* ================= history ================= */
 function addVisit(url, title) {
@@ -675,17 +665,10 @@ function seg(id, value, onChange) {
   paintSeg(id, value);
 }
 function paintEngine() {
-  paintSeg("engineSeg", settings.engine);
   paintSeg("transportSeg", settings.transport);
-  const av = engine.available;
-  if (av) {
-    $("engineSeg").querySelectorAll("button").forEach((b) => { b.disabled = !av[b.dataset.v]; b.title = av[b.dataset.v] ? "" : "Not installed on the server"; });
-    const tr = av.transports && av.transports[engine.current || settings.engine];
-    if (tr) $("transportSeg").querySelectorAll("button").forEach((b) => { b.disabled = !tr[b.dataset.v]; });
-  }
-  $("engineName").textContent = ENGINE_NAMES[engine.current || settings.engine];
+  const tr = engine.available && engine.available.transports;
+  if (tr) $("transportSeg").querySelectorAll("button").forEach((b) => { b.disabled = tr[b.dataset.v] === false; });
 }
-seg("engineSeg", settings.engine, switchEngine);
 seg("transportSeg", settings.transport, switchTransport);
 function setSearch(v) {
   settings.search = v;
@@ -786,7 +769,6 @@ $("reload").onclick = () => {
   try { activeWin().location.reload(); } catch { loadInto(active, active.url, false); }
 };
 $("fullscreen").onclick = () => { if (active && active.frame) active.frame.requestFullscreen?.(); };
-$("homeOnline").onclick = () => window.WIAP.toggleChat && window.WIAP.toggleChat(true);
 
 document.addEventListener("keydown", (e) => {
   if (pk.open) return; // the Pokémon page only closes with its Back button
@@ -794,7 +776,6 @@ document.addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
     if (k === "t") { e.preventDefault(); newTab(); setView("browser"); $("address").focus(); }
     else if (k === "w") { e.preventDefault(); if (active) closeTab(active); }
-    else if (k === "c") { e.preventDefault(); window.WIAP.toggleChat && window.WIAP.toggleChat(); }
     else if (k === "a") { e.preventDefault(); setView("ai"); }
     else if (k === "g") { e.preventDefault(); setView("games"); }
     else if (k === "h") { e.preventDefault(); setView("home"); }
@@ -849,7 +830,6 @@ function openViewer(id, focusId) { $(id).hidden = false; $(focusId).focus(); }
 function closeViewers() { document.querySelectorAll(".viewer").forEach((v) => (v.hidden = true)); }
 $("heroLogo").onclick = () => openViewer("secret", "secretBack");
 $("secretBack").onclick = () => { closeViewers(); $("heroLogo").focus(); };
-$("viewerBack").onclick = closeViewers;
 document.querySelectorAll(".viewer").forEach((v) => v.addEventListener("click", (e) => { if (e.target === v) closeViewers(); }));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeViewers(); });
 
@@ -906,8 +886,8 @@ const pk = { open: false, frame: null, sj: null, url: PK_URL, tries: 0 };
 function pkGo(url) {
   pk.url = url;
   $("pkLoad").hidden = false;
-  if (engine.current === "scramjet") { if (!pk.sj) pk.sj = engine.sj.createFrame(pk.frame); pk.sj.go(url); }
-  else pk.frame.src = __uv$config.prefix + __uv$config.encodeUrl(url);
+  if (!pk.sj) pk.sj = engine.sj.createFrame(pk.frame);
+  pk.sj.go(url);
   return pk.frame.contentWindow;
 }
 async function openPokemon() {
@@ -916,7 +896,6 @@ async function openPokemon() {
   pk.open = true;
   sessionStorage.setItem("wiap:pk", "1");
   closeViewers();
-  if (window.WIAP.toggleChat) window.WIAP.toggleChat(false);
   $("pk").hidden = false;
   $("pkLoad").hidden = false;
   $("pkBack").focus();
@@ -963,61 +942,49 @@ paintP();
 $("pkBack").onclick = closePokemon;
 
 /* ================= waking up after sleep ================= */
-// When a Chromebook sleeps, the browser freezes the page and may stop the service worker
-// and drop the proxy's connection. When it wakes, check both and repair what broke.
-let waking = null, lastBeat = Date.now(), hiddenAt = 0;
+// When a Chromebook sleeps, Chrome may stop the service worker. When it wakes up, check once
+// (a tiny request, nothing heavy). If the worker was restarted, reload so Scramjet starts clean.
+// This never starts a new connection engine: doing that on a slow Chromebook made lag worse.
+let waking = false, lastBeat = Date.now(), hiddenAt = 0;
 function anyPageOpen() { return pk.open || tabs.some((t) => t.url && t.loaded); }
-function recover() {
-  window.dispatchEvent(new Event("wiap:wake"));
-  if (waking || !engine.current || engine.stale) return;
-  waking = (async () => {
-    try { await engine.ready; } catch { return; }
-    setStatus("wait", "Waking up…");
-    if (engine.current === "scramjet") {
-      const boot = await pingSW();
-      if (!boot || boot !== engine.boot) {
-        // The service worker was restarted while asleep. A fresh start is the only clean fix.
-        engine.stale = true;
-        if (anyPageOpen()) { saveTabs(); sessionStorage.setItem("wiap:woke", "1"); location.reload(); }
-        else setStatus("ok", "Ready (reconnects on your next page)");
-        return;
-      }
-      if (engine.sj && typeof engine.sj.setTransport === "function") await engine.sj.setTransport(await makeScramjetTransport(settings.transport));
-    } else {
-      await setUVTransport();
-    }
-    setStatus("ok", `Connected with ${ENGINE_NAMES[engine.current]} + ${TRANSPORT_NAMES[settings.transport]}`);
-  })().catch((e) => {
-    console.warn("[wiap] wake", e);
+async function recover() {
+  if (waking || !engine.sj || engine.stale) return;
+  waking = true;
+  try {
+    const boot = await pingSW(5000);
+    if (boot && boot === engine.boot) return; // all good, nothing to do
     engine.stale = true;
-    if (anyPageOpen()) { saveTabs(); location.reload(); }
-  }).finally(() => { waking = null; });
+    if (anyPageOpen()) { saveTabs(); sessionStorage.setItem("wiap:woke", "1"); location.reload(); }
+    else setStatus("ok", "Ready (reconnects on your next page)");
+  } finally { waking = false; }
 }
-// Timers stop while the device sleeps, so a big gap between beats means it just woke up.
+// Timers stop while the device sleeps, so a gap of over a minute means it just woke up.
 setInterval(() => {
   const now = Date.now();
-  if (!document.hidden && now - lastBeat > 20000) recover();
+  if (!document.hidden && now - lastBeat > 60000) recover();
   lastBeat = now;
-}, 5000);
+}, 10000);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
   lastBeat = Date.now();
-  if (hiddenAt && Date.now() - hiddenAt > 120000) recover();
+  if (hiddenAt && Date.now() - hiddenAt > 300000) recover();
   hiddenAt = 0;
   tick();
 });
 document.addEventListener("resume", recover); // Chrome's "page was frozen" event
-window.addEventListener("online", recover);
 window.addEventListener("pageshow", (e) => { if (e.persisted) recover(); });
 
-/* ================= shared API for chat.js, ai.js, games.js ================= */
+/* ================= shared API for ai.js and games.js ================= */
 window.WIAP = {
   toast, store, isTyping, uid, gradientFor, hueOf, setView, openAdd,
   open(url) { navigate(url); },
-  showPicture(src) { $("viewerImg").src = src; openViewer("viewer", "viewerBack"); },
 };
 
 /* ================= start ================= */
+// Ultraviolet was removed in v2.5: uninstall its old service worker from browsers that still have it.
+if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+  navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => { if (r.scope.endsWith("/service/")) r.unregister(); })).catch(() => {});
+}
 applyTheme();
 applyName();
 tick();
@@ -1034,7 +1001,7 @@ setStatus("wait", "Starting up…");
   const q = new URLSearchParams(location.search).get("q");
   if (saved && Array.isArray(saved.urls) && saved.urls.some(Boolean)) {
     saved.urls.forEach((u) => {
-      const t = { id: ++seq, url: isHttp(u) ? u : null, title: isHttp(u) ? hostOf(u) : "", frame: null, sj: null, btn: null, loading: false, loaded: false, tries: 0 };
+      const t = { id: ++seq, url: isHttp(u) ? u : null, title: isHttp(u) ? hostOf(u) : "", frame: null, sj: null, btn: null, loading: false, loaded: false, tries: 0, bgSince: Date.now() };
       tabs.push(t);
     });
     active = tabs[Math.min(saved.active || 0, tabs.length - 1)];
