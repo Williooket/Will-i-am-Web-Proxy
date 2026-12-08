@@ -18,6 +18,7 @@
 - **Blank tab mode** (in Settings) that opens the proxy inside an about:blank tab, so the address bar shows about:blank instead of the site's address
 - **Quick exit key** (in Settings, ` by default) that leaves the proxy instantly and opens a site you choose
 - **P and N buttons** at the bottom of the home page that open Pokémon games or Neal.fun as one full-screen page, with a Back to menu button
+- **Safety built in**: adult sites are blocked (on the server, so ads and redirects can't get around it), SafeSearch is always on, and ads, pop-ups and redirects always stay inside the proxy instead of taking over your tab. To change the block list, edit `blockedHosts` and `blockAdult` in `config.json`.
 - **Light on slow computers**: built to run smoothly on Chromebooks, and reconnects by itself after sleep
 
 ---

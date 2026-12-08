@@ -9,6 +9,7 @@ import fastifyCompress from "@fastify/compress";
 import * as wispServer from "@mercuryworkshop/wisp-js/server";
 const { server: wisp } = wispServer;
 import { createAI } from "./ai.js";
+import { ADULT_SITES, ADULT_WORDS, adultPatterns } from "./blocklist.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const config = JSON.parse(readFileSync(join(root, "config.json"), "utf8"));
@@ -52,7 +53,11 @@ if (wispLog && typeof wispLog.set_level === "function") wispLog.set_level(wispLo
 Object.assign(wisp.options, {
   allow_udp_streams: false,
   dns_servers: ["1.1.1.1", "1.0.0.1"],
-  hostname_blacklist: (config.blockedHosts || []).map((h) => new RegExp(`(^|\\.)${h.replace(/\./g, "\\.")}$`)),
+  // The server refuses to connect to blocked sites, whatever the page in the browser does.
+  hostname_blacklist: [
+    ...(config.blockedHosts || []).map((h) => new RegExp(`(^|\\.)${h.replace(/\./g, "\\.")}$`, "i")),
+    ...(config.blockAdult === false ? [] : adultPatterns()),
+  ],
 });
 
 const ai = createAI({ keyFile: join(root, ".ai-keys.json") });
@@ -102,6 +107,12 @@ await mount("/controller/", dirs.controller, true);
 await mount("/sj-libcurl/", dirs.sjLibcurl, true);
 await mount("/sj-epoxy/", dirs.sjEpoxy, true);
 
+// The page uses the same list to show a clear "blocked" message instead of a broken page.
+const blockedInfo = {
+  sites: [...(config.blockedHosts || []), ...(config.blockAdult === false ? [] : ADULT_SITES)],
+  words: config.blockAdult === false ? [] : ADULT_WORDS,
+};
+app.get("/blocked.json", (_req, reply) => reply.header("Cache-Control", "no-store").send(blockedInfo));
 app.get("/engines.json", (_req, reply) => reply.header("Cache-Control", "no-store").send(engines));
 app.setNotFoundHandler((_req, reply) => reply.code(404).sendFile("404.html"));
 

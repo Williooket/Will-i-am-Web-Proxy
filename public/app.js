@@ -6,10 +6,11 @@ const DEFAULT_NAME = "Will i am proxy";
 const ORIGIN = location.origin;
 const wispUrl = (location.protocol === "https:" ? "wss" : "ws") + "://" + location.host + "/wisp/";
 const SEARCH = {
-  google: { name: "Google", url: "https://www.google.com/search?q=%s" },
-  bing: { name: "Bing", url: "https://www.bing.com/search?q=%s" },
-  duckduckgo: { name: "DuckDuckGo", url: "https://duckduckgo.com/?q=%s" },
-  brave: { name: "Brave", url: "https://search.brave.com/search?q=%s" },
+  // SafeSearch is always on, so adult results don't show up in searches.
+  google: { name: "Google", url: "https://www.google.com/search?safe=active&q=%s" },
+  bing: { name: "Bing", url: "https://www.bing.com/search?adlt=strict&q=%s" },
+  duckduckgo: { name: "DuckDuckGo", url: "https://duckduckgo.com/?kp=1&q=%s" },
+  brave: { name: "Brave", url: "https://search.brave.com/search?safesearch=strict&q=%s" },
 };
 const TRANSPORT_NAMES = { libcurl: "libcurl", epoxy: "Epoxy" };
 const SWATCHES = ["#ff8a1f", "#3b82ff", "#22c55e", "#ec4899", "#8b5cf6", "#0ea5e9", "#facc15"];
@@ -61,6 +62,20 @@ if (typeof uid !== "string" || !/^[a-z0-9]{8,40}$/.test(uid)) { uid = randomId()
 
 /* ================= helpers ================= */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/* ---------- blocked sites ---------- */
+// The server already refuses to connect to these. This shows a clear message instead of a broken page.
+const blocked = { sites: [], words: [] };
+fetch("/blocked.json", { cache: "no-store" }).then((r) => r.json()).then((b) => {
+  blocked.sites = Array.isArray(b.sites) ? b.sites.map((h) => String(h).toLowerCase()) : [];
+  blocked.words = Array.isArray(b.words) ? b.words.map((w) => String(w).toLowerCase()) : [];
+}).catch(() => {});
+function isBlocked(url) {
+  let h;
+  try { h = new URL(url).hostname.toLowerCase(); } catch { return false; }
+  return blocked.sites.some((s) => h === s || h.endsWith("." + s)) || blocked.words.some((w) => h.includes(w));
+}
+function showBlocked(f, url) { f.src = "/blocked.html?site=" + encodeURIComponent(hostOf(url)); }
+
 function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } }
 function toUrl(input) {
   const v = String(input || "").trim();
@@ -436,6 +451,16 @@ function showStatus(text, isError, retry) {
 
 function loadInto(t, url, record) {
   const f = frameFor(t);
+  if (isBlocked(url)) {
+    t.url = url;
+    t.title = "Blocked";
+    t.loading = false;
+    t.loaded = true;
+    showBlocked(f, url);
+    if (t === active) { f.hidden = false; syncChrome(); }
+    renderTabs();
+    return;
+  }
   t.loading = true;
   t.loaded = true;
   if (!t.sj) t.sj = engine.sj.createFrame(f);
@@ -480,6 +505,7 @@ function sync(t) {
   try {
     const w = t.frame.contentWindow;
     const real = decodeProxied(w.location.href);
+    if (real && isBlocked(real)) { t.url = real; t.title = "Blocked"; showBlocked(t.frame, real); return; }
     if (real && real !== t.url) { t.url = real; addVisit(real, hostOf(real)); saveTabs(); }
     const title = (w.document.title || "").trim();
     if (title && title !== t.title) { t.title = title; retitleVisit(t.url, title); }
@@ -499,18 +525,24 @@ function hookWin(frame, ctx, openUrl) {
       if (!a) return;
       const target = (a.getAttribute("target") || "").toLowerCase();
       if (!target || target === "_self" || target === "_parent" || target === "_top") return;
-      const real = realUrl(a.href, ctx);
-      if (!real) return;
+      // Never let a link open a real browser tab outside the proxy.
       e.preventDefault();
       e.stopImmediatePropagation();
+      const real = realUrl(a.href, ctx);
+      if (!real) { toast("Blocked a pop-up"); return; }
+      if (isBlocked(real)) { toast("That site is blocked"); return; }
       openUrl(real, e.ctrlKey || e.metaKey);
     }, true);
   } catch {}
   try {
-    const original = w.open;
+    // Ads use pop-ups to throw people onto other sites. A page may only open a new tab when
+    // you actually clicked something, the tab always opens inside the proxy, and pop-ups the
+    // proxy can't read (blank windows) are blocked instead of opening as a real browser tab.
     w.open = function (u) {
+      const clicked = !!(w.navigator.userActivation && w.navigator.userActivation.isActive);
       const real = u ? realUrl(String(u), ctx) : null;
-      if (!real) return original ? original.apply(this, arguments) : null;
+      if (!clicked || !real) { toast("Blocked a pop-up"); return null; }
+      if (isBlocked(real)) { toast("That site is blocked"); return null; }
       return openUrl(real, false);
     };
   } catch {}
@@ -835,6 +867,25 @@ $("secretBack").onclick = () => { closeViewers(); $("heroLogo").focus(); };
 document.querySelectorAll(".viewer").forEach((v) => v.addEventListener("click", (e) => { if (e.target === v) closeViewers(); }));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeViewers(); });
 
+/* ================= stay inside the proxy ================= */
+// A website (or an ad on it) can try to take over the whole proxy tab and send you somewhere
+// else. Chrome tells us before that happens, so cancel it and open the site in a proxy tab.
+// Things you do yourself (typing in Chrome's address bar, the quick exit key) still work.
+let leavingOnPurpose = false;
+if (window.navigation && typeof window.navigation.addEventListener === "function") {
+  window.navigation.addEventListener("navigate", (e) => {
+    if (leavingOnPurpose || !e.cancelable) return;
+    let dest;
+    try { dest = new URL(e.destination.url); } catch { return; }
+    if (dest.origin === location.origin || !/^https?:$/.test(dest.protocol)) return;
+    e.preventDefault();
+    if (pk.open) { pkGo(dest.href); return; }
+    newTab(dest.href);
+    setView("browser");
+    toast("Kept you inside the proxy");
+  });
+}
+
 /* ================= quick exit key ================= */
 const exit = {
   on: store.get("exitOn", true) !== false,
@@ -849,6 +900,7 @@ function quickExitKey(e) {
   e.preventDefault();
   e.stopPropagation();
   // replace() so pressing Back doesn't come straight back to the proxy
+  leavingOnPurpose = true;
   try { window.top.location.replace(exit.url); } catch { location.replace(exit.url); }
 }
 document.addEventListener("keydown", quickExitKey, true);
@@ -890,6 +942,7 @@ const LOCKED = {
 };
 const pk = { open: false, which: null, frame: null, sj: null, url: null, tries: 0 };
 function pkGo(url) {
+  if (isBlocked(url)) { toast("That site is blocked"); return null; }
   pk.url = url;
   $("pkLoad").hidden = false;
   if (!pk.sj) pk.sj = engine.sj.createFrame(pk.frame);

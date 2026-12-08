@@ -16,6 +16,13 @@ self.addEventListener("fetch", (event) => {
   }
   try {
     if (self.$scramjetController && self.$scramjetController.shouldRoute(event)) {
+      // Proxied sites only ever load inside the proxy's own tabs (iframes). If a website
+      // manages to open one as a real browser tab (a pop-up ad, a middle-click, a form),
+      // don't load the site there: show the "pop-up blocked" page instead.
+      if (event.request.mode === "navigate" && event.request.destination === "document") {
+        event.respondWith(Response.redirect("/blocked.html?popup=1", 302));
+        return;
+      }
       event.respondWith(self.$scramjetController.route(event));
     }
   } catch (e) {

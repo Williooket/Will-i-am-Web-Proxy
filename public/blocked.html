@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="wiap-blocked" content="1">
+  <title>Blocked</title>
+  <link rel="icon" href="/logo.png">
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body { display: grid; place-items: center; background: #060b16; color: #eef2fa; font: 18px/1.5 system-ui, sans-serif; text-align: center; padding: 1.5rem; box-sizing: border-box; }
+    img { width: 72px; height: 72px; background: #fff; border-radius: 22px; padding: 8px; }
+    h1 { margin: 1rem 0 .4rem; font-size: 1.7rem; }
+    p { margin: 0 auto; max-width: 30rem; color: #94a0b8; }
+    a { display: inline-block; margin-top: 1.4rem; padding: .7rem 1.3rem; border-radius: 12px; background: #ff8a1f; color: #0a1a33; font-weight: 800; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/logo.png" alt="">
+    <h1 id="h">This site is blocked</h1>
+    <p id="p">Adult sites can't be opened on this proxy.</p>
+    <a id="a" href="/" target="_top">Back to start</a>
+  </main>
+  <script>
+    const q = new URLSearchParams(location.search);
+    if (q.has("popup")) {
+      document.getElementById("h").textContent = "Pop-up blocked";
+      document.getElementById("p").textContent = "A website tried to open a new window outside the proxy. That's blocked, so nothing was loaded here. You can close this tab.";
+      document.title = "Pop-up blocked";
+    } else if (q.get("site")) {
+      document.getElementById("p").textContent = q.get("site") + " can't be opened on this proxy.";
+    }
+    // Inside a proxy tab the button isn't needed: the tabs and address bar are right there.
+    if (window.top !== window) document.getElementById("a").style.display = "none"; // inside a proxy tab, just use the tabs
+  </script>
+</body>
+</html>
