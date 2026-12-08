@@ -346,11 +346,18 @@ function saveTabs() {
   } catch {}
 }
 
+// Websites run in a sandbox with every permission they need EXCEPT opening pop-ups or taking
+// over the whole tab. So the browser itself stops ads from escaping, even ones that fire
+// before the page has finished loading. Links you click still open as proxy tabs (the proxy
+// handles those itself).
+const SANDBOX = "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-pointer-lock allow-presentation allow-orientation-lock allow-storage-access-by-user-activation";
+
 function frameFor(t) {
   if (!t.frame) {
     const f = document.createElement("iframe");
     f.title = "Page";
     f.hidden = true;
+    f.setAttribute("sandbox", SANDBOX);
     f.setAttribute("allow", "fullscreen; autoplay; clipboard-read; clipboard-write; encrypted-media; picture-in-picture; camera; microphone; display-capture; gamepad; gyroscope; accelerometer");
     f.addEventListener("load", () => onFrameLoad(t));
     $("frames").appendChild(f);
@@ -967,6 +974,7 @@ async function openLocked(which) {
   const f = document.createElement("iframe");
   f.title = page.title;
   f.setAttribute("allow", "fullscreen; autoplay; gamepad; clipboard-read; clipboard-write");
+  f.setAttribute("sandbox", SANDBOX);
   f.addEventListener("load", () => {
     if (!pk.open || pk.frame !== f) return;
     try {

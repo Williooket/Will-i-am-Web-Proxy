@@ -8,7 +8,7 @@ export const ADULT_SITES = [
 ];
 
 // Any web address containing one of these words is blocked as well.
-export const ADULT_WORDS = ["uhduahfhruewyfuirhgfdsuihri7uyfhre"];
+export const ADULT_WORDS = ["jhiguerqhfgherpoiuhfouerhfukjerhiufohreqwiufghlsar"];
 
 export function adultPatterns() {
   const sites = ADULT_SITES.map((h) => new RegExp(`(^|\\.)${h.replace(/\./g, "\\.")}$`, "i"));
