@@ -8,21 +8,6 @@
 
 ---
 
-## What's inside
-
-- **Browser** built on Scramjet 2, with tabs that go to sleep in the background to save memory
-- **Games** button that opens DuckMath as one full-screen page, with a Back to menu button
-- **Verity AI** that talks to Claude, ChatGPT or Gemini using your own API keys
-- **Dark dashboard** with a big live clock (24 or 12-hour), plus light mode, tabs, shortcuts and history
-- **Your own name** for the proxy (in Settings), shown in the sidebar, home page and browser tab
-- **Blank tab mode** (in Settings) that opens the proxy inside an about:blank tab, so the address bar shows about:blank instead of the site's address
-- **Quick exit key** (in Settings, ` by default) that leaves the proxy instantly and opens a site you choose
-- **P and N buttons** at the bottom of the home page that open Pokémon games or Neal.fun as one full-screen page, with a Back to menu button
-- **Safety built in**: adult sites are blocked (on the server, so ads and redirects can't get around it), SafeSearch is always on, and ads, pop-ups and redirects always stay inside the proxy instead of taking over your tab. To change the block list, edit `blockedHosts` and `blockAdult` in `config.json`.
-- **Light on slow computers**: built to run smoothly on Chromebooks, and reconnects by itself after sleep
-
----
-
 ## Run it on your own computer
 
 You need [Node.js](https://nodejs.org) 20 or newer.
@@ -78,6 +63,19 @@ Get keys from [Google AI Studio](https://aistudio.google.com/apikey) (Gemini), [
 | `npm install` shows a version error | Run `npm install --legacy-peer-deps` again. |
 | A site won't load | In **Settings**, try the other connection type. |
 | Google sign-in fails | Some sites, like Google, block sign-ins through any proxy. |
+
+---
+
+## What's inside
+
+- **Browser** built on Scramjet 2, with tabs that go to sleep in the background to save memory
+- **Games** button that opens DuckMath as one full-screen page, with a Back to menu button
+- **Verity AI** that talks to Claude, ChatGPT or Gemini using your own API keys
+- **Dark dashboard** with a big live clock (24 or 12-hour), plus light mode, tabs, shortcuts and history
+- **Your own name** for the proxy (in Settings), shown in the sidebar, home page and browser tab
+- **Blank tab mode** (in Settings) that opens the proxy inside an about:blank tab, so the address bar shows about:blank instead of the site's address
+- **Quick exit key** (in Settings, ` by default) that leaves the proxy instantly and opens a site you choose
+- **Light on slow computers**: built to run smoothly on Chromebooks, and reconnects by itself after sleep
 
 ---
 
